@@ -136,7 +136,20 @@ it("the sub-tables keyed by a contract union stay on `satisfies`", () => {
   };
   visit(source);
   expect({ checked: checked.sort(), cast }).toStrictEqual({
-    checked: ["editorStates", "errors", "identitySources", "lockStates", "usageSources"],
+    checked: [
+      "backupErrors",
+      "backupModes",
+      "backupReasons",
+      "backupRestoreModeHints",
+      "backupRestoreModes",
+      "backupSteps",
+      "backupWhy",
+      "editorStates",
+      "errors",
+      "identitySources",
+      "lockStates",
+      "usageSources",
+    ],
     cast: [],
   });
 });
