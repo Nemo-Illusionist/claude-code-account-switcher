@@ -1,5 +1,6 @@
 pub mod activate;
 pub mod add;
+pub mod backup;
 pub mod chrome;
 pub mod clone_settings;
 pub mod completions;
