@@ -14,6 +14,8 @@ Install it into the active account's `settings.json` with one command:
 claude-acc statusline --install
 ```
 
+A `settings.json` that isn't a JSON object is reported and left alone; an empty one is filled in.
+
 Then restart Claude Code. The command reads Claude Code's session JSON on stdin, so the data is free — no API calls. The account badge comes from `CLAUDE_CONFIG_DIR`. Colors honor `NO_COLOR`.
 
 `--install` writes into the account the session is running under — `CLAUDE_CONFIG_DIR` when it is set, which is also where the badge comes from. Without it, the directory you are in decides, through the same directory lookup the shell hook and `claude-acc activate` use: its link, or the configured default. So installing it for one account is one command, from anywhere:
