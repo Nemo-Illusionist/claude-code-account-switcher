@@ -1278,6 +1278,9 @@ _claude_acc_clone_settings() {
             # `_claude_acc_desktop_clone_config` carries a comment about.
             --from)   from="${2:-}"; from_given=1; shift; (( $# )) && shift ;;
             --from=*) from="${1#--from=}"; from_given=1; shift ;;
+            # Everything after `--` is a name, even `-work`, as the binary
+            # takes it.
+            --)       shift; rest+=("$@"); break ;;
             *)        rest+=("$1"); shift ;;
         esac
     done
@@ -1300,7 +1303,9 @@ _claude_acc_clone_settings() {
         _msg reserved_name "$name"
         return 1
     fi
-    _claude_validate_name "$name" || return 1
+    # An existing account, as the binary's `validate_existing_name`: a name
+    # from before the hyphen rule is still seeded.
+    _claude_validate_existing_name "$name" || return 1
     local acc_dir="$CLAUDE_SWITCH_ACCOUNTS_DIR/$name"
     if [[ ! -d "$acc_dir" ]]; then
         _msg login_not_found "$name"
@@ -1316,7 +1321,7 @@ _claude_acc_clone_settings() {
     if [[ -z "$from" || "$from" == "default" ]]; then
         source="$HOME/.claude"
     else
-        _claude_validate_name "$from" || return 1
+        _claude_validate_existing_name "$from" || return 1
         if [[ "$from" == "$name" ]]; then
             _msg clone_settings_same_account "$name"
             return 1

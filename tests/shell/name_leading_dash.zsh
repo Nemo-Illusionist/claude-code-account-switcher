@@ -83,6 +83,21 @@ _claude_acc_remove -f -- -work >/dev/null 2>&1
 [[ ! -e "$CLAUDE_SWITCH_ACCOUNTS_DIR/-work" && -d "$CLAUDE_SWITCH_ACCOUNTS_DIR/--" ]] ||
     fail "remove -f -- -work removed the wrong account"
 
+# clone-settings addresses an existing account, so one named before the rule
+# is still seeded, after `--` as the binary takes it. `--from` addresses one
+# too. A name with no directory is still refused.
+mkdir -p "$CLAUDE_SWITCH_ACCOUNTS_DIR/-work" "$CLAUDE_SWITCH_ACCOUNTS_DIR/-old"
+print -r -- "from -old" > "$CLAUDE_SWITCH_ACCOUNTS_DIR/-old/CLAUDE.md"
+_claude_acc_clone_settings --from -old -- -work >/dev/null 2>&1 ||
+    fail "clone_settings --from -old -- -work refused"
+[[ -f "$CLAUDE_SWITCH_ACCOUNTS_DIR/-work/CLAUDE.md" &&
+    "$(<"$CLAUDE_SWITCH_ACCOUNTS_DIR/-work/CLAUDE.md")" == "from -old" ]] ||
+    fail "clone_settings did not copy into -work"
+_claude_acc_clone_settings -- -gone >/dev/null 2>&1 && fail "clone_settings -- -gone accepted"
+
+# And it is listed, as the binary's `read_accounts_dir` lists it.
+(( ${(f)$(_claude_acc_account_names)[(Ie)-work]} )) || fail "-work is not listed"
+
 if (( failures )); then
     print -r -- "name_leading_dash: $failures failure(s)"
     exit 1

@@ -15,8 +15,8 @@ pub fn validate_name(name: &str) -> bool {
 /// accepted before a leading hyphen was refused (`-work`) stays reachable
 /// while its directory is there, so an account made then can still be
 /// listed, used and removed. Creating one under such a name is still
-/// refused: `add`, `import`, `clone-settings` and `desktop add` keep
-/// `validate_name`.
+/// refused: `add`, `import` and `desktop add` keep `validate_name`.
+/// `clone-settings` addresses, both its target and `--from`.
 pub fn validate_existing_name(config: &AppConfig, name: &str) -> bool {
     validate_existing_name_in(&config.accounts_dir(), name)
 }

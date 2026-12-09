@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::config::{AppConfig, is_reserved_name, validate_name};
+use crate::config::{AppConfig, is_reserved_name, validate_existing_name};
 use crate::i18n::{I18n, Msg};
 use crate::seed;
 
@@ -10,7 +10,9 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str, from: Option<&str>) -> i
         return 1;
     }
 
-    if !validate_name(name) {
+    // An existing account, not a new one: it copies into a directory that
+    // has to be there already, so a name from before the hyphen rule counts.
+    if !validate_existing_name(config, name) {
         i18n.print(Msg::NameInvalid);
         return 1;
     }
@@ -106,7 +108,7 @@ fn source_dir(
     if is_reserved_name(from) {
         return standard();
     }
-    if !validate_name(from) {
+    if !validate_existing_name(config, from) {
         return Err(SourceError::InvalidName);
     }
     if from == target {
@@ -174,6 +176,34 @@ mod tests {
         std::fs::create_dir_all(&bare).unwrap();
         std::fs::create_dir_all(&bare2).unwrap();
         assert_eq!(run(&c, &i18n, "bare-2", Some("bare")), 0);
+
+        let _ = std::fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn an_account_named_before_the_hyphen_rule_is_still_seeded() {
+        // Review on #175: `clone-settings -- -work` copied on `master` and
+        // was refused with NameInvalid here, though it addresses an account
+        // that exists rather than creating one. `--from` addresses one too.
+        let c = temp_config("hyphen");
+        let old = c.accounts_dir().join("-old");
+        let target = c.accounts_dir().join("-work");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(old.join("CLAUDE.md"), "from -old").unwrap();
+        let i18n = I18n { lang: Lang::En };
+
+        assert_eq!(run(&c, &i18n, "-work", Some("-old")), 0);
+        assert_eq!(
+            std::fs::read_to_string(target.join("CLAUDE.md")).unwrap(),
+            "from -old"
+        );
+        // With no directory behind it the name is still refused.
+        assert_eq!(run(&c, &i18n, "-gone", Some("-old")), 1);
+        assert_eq!(
+            source_dir(&c, "-work", Some("-gone")),
+            Err(SourceError::InvalidName)
+        );
 
         let _ = std::fs::remove_dir_all(&c.base_dir);
     }
