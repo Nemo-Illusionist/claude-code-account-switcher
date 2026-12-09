@@ -40,7 +40,21 @@ claude-acc add -s work               # seed at creation time
 claude-acc clone-settings work       # seed an existing account
 ```
 
-Both copy a curated set of files from `~/.claude/`:
+Or from an account you already use, rather than from `~/.claude/` — which is usually what you want for a second work account:
+
+```bash
+claude-acc clone-settings work-2 --from work
+claude-acc clone-settings work-2 --from default   # the same as leaving it out
+```
+
+`--from` takes a managed account, or `default` for the standard `~/.claude/`. It refuses the account being seeded, and an account that does not exist. The plugin registry is repointed at the target either way, so the new account loads its own copy rather than the other account's cache.
+
+Two things to know before copying between accounts:
+
+- **`settings.json` goes across whole**, and it can carry credentials: an `env` block with `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in it, or an `apiKeyHelper`. A key you set for one account follows the copy into the other, and nothing here strips it — check the file if the two accounts are not meant to share one.
+- **A relative symlink survives only a copy of the same depth.** `~/.claude/skills/foo -> ../../elsewhere/foo` is two levels from home; the same text inside `accounts/<name>/skills/` is not, so `--from default` can land a link that resolves nowhere. Account to account is equal in depth and safe. The link is copied as written rather than rewritten, because rewriting it would be a guess about what you meant.
+
+All of them copy the same curated set of files:
 
 **Copied** (configuration / personalization):
 - `settings.json` (env vars, permissions, hooks references, statusline, plugins, language)
@@ -78,11 +92,33 @@ Existing files in the target are skipped — `clone-settings` is a one-shot seed
 
 Seeding copies files. It deliberately never touches `.claude.json` — the file that also holds `oauthAccount`, where a wrong value would hand an account somebody else's identity. A few user-facing features are recorded exactly there, so they start out unset in every new account.
 
-**Claude in Chrome** is the one you are most likely to meet. Claude Code wires that MCP server per config dir, from `claudeInChromeDefaultEnabled`. A new account has never said yes, so the browser tools are simply absent — which reads as "this machine has no extension" rather than "this account never enabled it". Run `/chrome` once inside the account and it sticks:
+**Claude in Chrome** is the one you are most likely to meet. Claude Code wires that MCP server per config dir, from `claudeInChromeDefaultEnabled`. A new account has never said yes, so the browser tools are simply absent — which reads as "this machine has no extension" rather than "this account never enabled it".
+
+`claude-acc chrome` shows where it stands, for every account at once:
+
+```
+$ claude-acc chrome
+  work  Claude in Chrome: off
+  ~/.claude/  Claude in Chrome: unknown
+```
+
+`unknown` is not `off`: a config dir Claude Code has never written has no answer yet, and reporting a brand-new account as switched off would be a statement about nothing.
+
+Name an account and a direction to change it:
 
 ```bash
-claude-acc run work        # then /chrome, once
+claude-acc chrome work --on
+claude-acc chrome work --off
 ```
+
+The write is not ours. The flag lives in `.claude.json`, the file that also holds `oauthAccount` — the one thing this tool must never put a wrong value into — so it goes through Claude Code's own `edit-chrome-settings`, the hidden subcommand its VS Code extension uses for the same setting. Two consequences worth knowing: `claude` has to be on `PATH`, and Claude Code refuses that subcommand from inside a Claude Code session, so run it from a plain shell. Its refusal is passed through verbatim rather than interpreted:
+
+```
+$ claude-acc chrome work --on
+  work  Claude Code refused: This setting cannot be changed from an editor started inside a Claude Code session. Start the editor outside the session and try again.
+```
+
+A session already running under that account does not pick the change up; start it again.
 
 `doctor` says so when it sees the mismatch — the extension known to this machine, the switch off in some account:
 
@@ -91,7 +127,7 @@ $ claude-acc doctor
 Auditing 1 account(s):
   ? work  no token (run: claude-acc login work)
 
-Claude in Chrome is off in: work. Claude Code keeps that switch per config dir, so the browser tools stay missing there until you run `/chrome` once inside that account.
+Claude in Chrome is off in: work. Claude Code keeps that switch per config dir, so the browser tools stay missing there until it is turned on: `claude-acc chrome <account> --on`, from a shell outside a Claude Code session.
 0 of 1 accounts healthy.
 ```
 

@@ -269,8 +269,26 @@ impl I18n {
             // seed / clone-settings
             (Msg::SeedCopied(ref s), Lang::En) => format!("  copied: {}", s),
             (Msg::SeedCopied(ref s), Lang::Ru) => format!("  скопировано: {}", s),
-            (Msg::SeedNothingToCopy, Lang::En) => s("  nothing to copy from ~/.claude/"),
-            (Msg::SeedNothingToCopy, Lang::Ru) => s("  нечего копировать из ~/.claude/"),
+            (Msg::CloneSettingsNoHome, Lang::En) => s(
+                "clone-settings: cannot determine the home directory, so there is no ~/.claude/ to copy from",
+            ),
+            (Msg::CloneSettingsNoHome, Lang::Ru) => s(
+                "clone-settings: не удалось определить домашний каталог, поэтому копировать из ~/.claude/ нечего",
+            ),
+            (Msg::CloneSettingsSameAccount(ref name), Lang::En) => format!(
+                "clone-settings: --from {} is the account being seeded. Name the account to copy from.",
+                name
+            ),
+            (Msg::CloneSettingsSameAccount(ref name), Lang::Ru) => format!(
+                "clone-settings: --from {} — это и есть аккаунт, который заполняем. Укажите, из какого аккаунта копировать.",
+                name
+            ),
+            (Msg::SeedNothingToCopy(ref source), Lang::En) => {
+                format!("  nothing to copy from {}", source)
+            }
+            (Msg::SeedNothingToCopy(ref source), Lang::Ru) => {
+                format!("  нечего копировать из {}", source)
+            }
 
             // doctor
             (Msg::RelativeTime(secs), lang) => relative_time(secs, lang),
@@ -1123,17 +1141,86 @@ impl I18n {
             (Msg::UsageWindowHasReset, Lang::Ru) => {
                 s("окно с тех пор обнулилось — сохранённая цифра от прошлого")
             }
+            (Msg::ChromeState(ref account, ref state), Lang::En) => {
+                format!("  {}  Claude in Chrome: {}", account, state)
+            }
+            (Msg::ChromeState(ref account, ref state), Lang::Ru) => {
+                format!("  {}  Claude in Chrome: {}", account, state)
+            }
+            (Msg::ChromeSet(ref account, on), Lang::En) => format!(
+                "  {}  Claude in Chrome: {} (restart any session in that account)",
+                account,
+                if on { "on" } else { "off" }
+            ),
+            (Msg::ChromeSet(ref account, on), Lang::Ru) => format!(
+                "  {}  Claude in Chrome: {} (перезапустите сессии этого аккаунта)",
+                account,
+                if on { "on" } else { "off" }
+            ),
+            (Msg::ChromeRefused(ref account, ref said), Lang::En) => {
+                format!("  {}  Claude Code refused: {}", account, said)
+            }
+            (Msg::ChromeRefused(ref account, ref said), Lang::Ru) => {
+                format!("  {}  Claude Code отказался: {}", account, said)
+            }
+            (Msg::ChromeClaudeMissing(ref why), Lang::En) => format!(
+                "chrome: could not run `claude` — the write goes through its own \
+                 edit-chrome-settings, so Claude Code has to be on PATH ({})",
+                why
+            ),
+            (Msg::ChromeClaudeMissing(ref why), Lang::Ru) => format!(
+                "chrome: не удалось запустить `claude` — запись идёт через его же \
+                 edit-chrome-settings, поэтому Claude Code должен быть в PATH ({})",
+                why
+            ),
+            (Msg::ChromeNoStandardAccount, Lang::En) => {
+                s("chrome: no standard ~/.claude/ account on this machine")
+            }
+            (Msg::ChromeNoStandardAccount, Lang::Ru) => {
+                s("chrome: на этой машине нет стандартного аккаунта ~/.claude/")
+            }
             (Msg::DoctorChromeOff(ref names), Lang::En) => format!(
                 "Claude in Chrome is off in: {}. Claude Code keeps that switch \
                  per config dir, so the browser tools stay missing there until \
-                 you run `/chrome` once inside that account.",
+                 it is turned on: `claude-acc chrome <account> --on`, from a \
+                 shell outside a Claude Code session.",
                 names
+            ),
+            (Msg::DoctorStrayEntries(ref names, ref dir), Lang::En) => format!(
+                "Not accounts, in {}: {}. Nothing here created those, and no \
+                 command here can act on them — `remove` takes an account \
+                 directory and nothing else — so clearing them up is yours \
+                 to do.",
+                dir, names
+            ),
+            (Msg::DoctorStrayEntries(ref names, ref dir), Lang::Ru) => format!(
+                "Это не аккаунты, лежит в {}: {}. Их здесь никто не создавал, \
+                 и сделать с ними отсюда нельзя ничего — `remove` принимает \
+                 только папку аккаунта, — так что убирать их вам.",
+                dir, names
+            ),
+            (Msg::DoctorLinkedEntries(ref names, ref dir), Lang::En) => format!(
+                "Symlinks, in {}: {}. `run` and `remove` follow one, while \
+                 `list` skips it and the GUI refuses account storage behind \
+                 a symlink outright — so make it a real directory if it is \
+                 meant to be an account. Removing it should remove the link, \
+                 not whatever it leads to.",
+                dir, names
+            ),
+            (Msg::DoctorLinkedEntries(ref names, ref dir), Lang::Ru) => format!(
+                "Это симлинки, лежат в {}: {}. `run` и `remove` по ним идут, \
+                 а `list` их пропускает, GUI же отказывается от хранилища за \
+                 симлинком наотрез — так что если это задумано как аккаунт, \
+                 сделайте настоящий каталог. Удалять, если решите, нужно сам \
+                 симлинк, а не то, куда он ведёт.",
+                dir, names
             ),
             (Msg::DoctorChromeOff(ref names), Lang::Ru) => format!(
                 "Claude in Chrome выключен в: {}. Claude Code хранит этот \
                  переключатель отдельно для каждой config-папки, поэтому \
-                 браузерные инструменты там не появятся, пока вы один раз не \
-                 выполните `/chrome` внутри этого аккаунта.",
+                 браузерные инструменты там не появятся, пока его не включить: \
+                 `claude-acc chrome <аккаунт> --on`, из оболочки вне сессии \
+                 Claude Code.",
                 names
             ),
             // Two separate sentences rather than one with a hole in it: an
@@ -1395,7 +1482,9 @@ pub enum Msg {
     DuplicateAccountWarning(String, String),
     RelativeTime(u64),
     SeedCopied(String),
-    SeedNothingToCopy,
+    SeedNothingToCopy(String),
+    CloneSettingsSameAccount(String),
+    CloneSettingsNoHome,
     UsageHeader,
     UsageResetsIn(String),
     UsageAvailableNow,
@@ -1475,6 +1564,13 @@ pub enum Msg {
     LockCorrupt(String, String, String),
     DoctorDriftHint,
     DoctorChromeOff(String),
+    ChromeState(String, String),
+    ChromeSet(String, bool),
+    ChromeRefused(String, String),
+    ChromeClaudeMissing(String),
+    ChromeNoStandardAccount,
+    DoctorStrayEntries(String, String),
+    DoctorLinkedEntries(String, String),
     DoctorCredentialStoreShared(String),
     DoctorCredentialStoreLegacy,
     UsageFromCache(u64),

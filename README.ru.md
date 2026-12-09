@@ -70,7 +70,7 @@ claude-acc link work
 | `claude-acc` | Справка |
 | `claude-acc list` | Список всех аккаунтов |
 | `claude-acc add <имя>` | Добавить аккаунт (запустит `claude login`); добавьте `-s` / `--seed` чтобы засеять из `~/.claude/` |
-| `claude-acc clone-settings <имя>` | Скопировать `settings.json` / `CLAUDE.md` / `agents/` / `plugins/` и т.д. из `~/.claude/` в существующий аккаунт |
+| `claude-acc clone-settings <имя> [--from <аккаунт>]` | Скопировать `settings.json` / `CLAUDE.md` / `agents/` / `plugins/` и т.д. в существующий аккаунт — из другого аккаунта через `--from`, иначе из `~/.claude/` |
 | `claude-acc import <имя> <путь>` | Усыновить существующую config-папку как аккаунт (без релогина); `--move` чтобы перенести |
 | `claude-acc login <имя>` | Перелогиниться в аккаунт |
 | `claude-acc remove <имя>` | Удалить аккаунт — в Корзину, либо `--purge` насовсем |
@@ -94,6 +94,7 @@ claude-acc link work
 | `claude-acc whoami` | Email (или имя) активного аккаунта |
 | `claude-acc lock <имя>` | Закрепить аккаунт за личностью, под которой он вошёл (`--force` — перезакрепить) |
 | `claude-acc doctor [--json]` | Аудит реальной OAuth-личности каждого аккаунта и расхождений с закреплением |
+| `claude-acc chrome [<имя>] [--on\|--off]` | Показать или включить/выключить Claude in Chrome для аккаунта — Claude Code держит этот переключатель отдельно для каждой config-папки |
 | `claude-acc install` | Установить бинарник и shell-интеграцию |
 | `claude-acc update [--check]` | Обновить бинарник до последнего релиза с GitHub |
 
