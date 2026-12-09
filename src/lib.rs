@@ -12,6 +12,7 @@ pub mod config;
 pub mod desktop;
 #[doc(hidden)]
 pub mod desktop_auth;
+pub mod desktop_fallback;
 // APFS clonefile and /bin/cp -c; the whole mechanism is macOS's.
 #[cfg(target_os = "macos")]
 #[doc(hidden)]

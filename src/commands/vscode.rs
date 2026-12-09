@@ -228,6 +228,7 @@ pub fn wrap(config: &AppConfig, i18n: &I18n) -> i32 {
         .ok()
         .and_then(|cwd| super::activate::config_dir_for(config, &cwd))
     {
+        claude_acc::desktop_fallback::fill(config, &dir);
         command.env("CLAUDE_CONFIG_DIR", dir);
     }
     match command.status() {

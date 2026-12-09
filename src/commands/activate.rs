@@ -33,6 +33,7 @@ pub fn run(config: &AppConfig, shell: ShellSyntax) {
         Some(name) => {
             let path = config.account_path(name);
             if path.is_dir() {
+                claude_acc::desktop_fallback::fill(config, &path);
                 match shell {
                     ShellSyntax::Posix => println!("export CLAUDE_CONFIG_DIR='{}'", path.display()),
                     ShellSyntax::PowerShell => {
