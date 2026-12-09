@@ -9,6 +9,13 @@ use std::process::Command;
 pub(crate) use crate::config::binary_name;
 
 pub fn run(config: &AppConfig, i18n: &I18n) {
+    // Windows: the binary installs either way, but the profile script this
+    // adds will not run under a restrictive policy. Say so; do not block.
+    #[cfg(windows)]
+    if crate::windows_helpers::execution_policy_allows_profile() == Some(false) {
+        eprintln!("{}", i18n.msg(Msg::WindowsExecutionPolicyBlocked));
+    }
+
     let bin_dir = config.base_dir.join("bin");
     fs::create_dir_all(&bin_dir).expect("Failed to create bin directory");
 

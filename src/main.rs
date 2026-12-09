@@ -2,6 +2,8 @@ mod chrome;
 mod commands;
 mod i18n;
 mod ide;
+#[cfg(windows)]
+mod windows_helpers;
 mod windows_invocation;
 
 use clap::{Parser, Subcommand};
