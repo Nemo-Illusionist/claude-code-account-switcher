@@ -832,8 +832,7 @@ pub fn clone_settings(
     if seed::has_plugins(&standard.join("plugins")) && !seed::has_plugins(&plugins) {
         reject_symlinks_in(&config.base_dir, &plugins)?;
     }
-    let report =
-        seed::copy_user_config_from(standard, &dir).map_err(|_| GuiError::StorageWriteFailed)?;
+    let report = seed::copy_config(standard, &dir).map_err(|_| GuiError::StorageWriteFailed)?;
     Ok(report
         .copied
         .iter()

@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.23.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.22.0...v0.23.0) (2026-11-27)
+
+
+### Features
+
+* seed an account from another account, not only from ~/.claude/ ([#205](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/205)) ([092a313](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/092a313e2483d79ce84a2091eedf9215b0e97445))
+* turn Claude in Chrome on for an account without a session ([#207](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/207)) ([861cca4](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/861cca461747a308614235311ee1ace4b20e4dd5))
+
+
+### Bug Fixes
+
+* install the status line into the account the session is under ([#204](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/204)) ([3bacd80](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/3bacd806749488227f52d9a9e9df073b768a7827))
+* keep the shell integration working under set -u ([#206](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/206)) ([b50a274](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/b50a2748600d0c4236b13b48c601ed119f0103a4))
+* stop listing a directory that could never be an account ([#203](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/203)) ([788d3cf](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/788d3cf56e0035b011d3162592cedcb34f6e4369))
+
+## [0.22.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.21.0...v0.22.0) (2026-11-12)
+
+
+### Features
+
+* add the manager's React frontend, with every piece of prose in one typed table ([#172](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/172)) ([bb3446a](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/bb3446ab4f2f1cab69b193903bb4bd3e10c6839a))
+* expose a typed, secret-free account interface for GUI consumers ([#170](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/170)) ([bfa2921](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/bfa29210cb6f89cc393bb5f533c41ae434f56957))
+
+
+### Bug Fixes
+
+* count the context meter against the session's auto-compact window ([#199](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/199)) ([dda1f5a](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/dda1f5adeb98db8a97c17c602586063c12a37754))
+* give each writer its own staging file, and write down what the lock does not promise ([#168](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/168)) ([dbf2e15](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/dbf2e156eb478713733e5acbc80a0df70fc1f744))
+* leave a settings.json that does not parse alone when installing the status line ([#177](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/177)) ([86fd6c9](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/86fd6c9ef7008b571d12b8bd8d52199922708616))
+* refuse to import a directory that holds the accounts or, moved, ~/.claude ([#176](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/176)) ([342cd86](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/342cd863de5d7d04e1c39da1b5baa46c3a94d845))
+* stop a modelSettings key matching a model it does not name ([#200](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/200)) ([14c2bc3](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/14c2bc305d71f0c6d3807749927fdbbb8dec33bb))
+* stop concurrent writers losing directory bindings and the default account ([#160](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/160)) ([94c19a2](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/94c19a2f93deb08c442d89772d8740e15333184a))
+* write a symlinked VS Code settings.json where it points ([#178](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/178)) ([91b75bb](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/91b75bb5bf2e73c2da1f78ab653aaa66507b7997))
+
+
+### Refactors
+
+* build the binary from a library of its own modules ([#169](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/169)) ([daf6275](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/daf6275bd44585cdb497013cd0ff56482461dac1))
+
 ## [0.21.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.20.0...v0.21.0) (2026-10-15)
 
 
