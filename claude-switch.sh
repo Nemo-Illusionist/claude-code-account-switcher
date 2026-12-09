@@ -106,7 +106,7 @@ _claude_msg_en=(
     link_done           "%s → account '%s'"
     link_done_default   "%s → ~/.claude/ (default)"
     reserved_name       "'%s' is a reserved name."
-    name_invalid        "Account name must contain only letters, digits, hyphens, and underscores."
+    name_invalid        "Account name must contain only letters, digits, hyphens, and underscores, and must not start with a hyphen."
     seed_copied         "  copied: %s"
     seed_nothing        "  nothing to copy from %s"
     lock_usage          "Usage: claude-acc lock <name> [--force]"
@@ -267,7 +267,7 @@ _claude_msg_ru=(
     link_done           "%s → аккаунт '%s'"
     link_done_default   "%s → ~/.claude/ (default)"
     reserved_name       "'%s' — зарезервированное имя."
-    name_invalid        "Имя аккаунта может содержать только буквы, цифры, дефисы и подчёркивания."
+    name_invalid        "Имя аккаунта может содержать только буквы, цифры, дефисы и подчёркивания и не может начинаться с дефиса."
     seed_copied         "  скопировано: %s"
     seed_nothing        "  нечего копировать из %s"
     lock_usage          "Использование: claude-acc lock <name> [--force]"
@@ -403,17 +403,35 @@ _msg() {
 # The name rule itself, without prose: ASCII letters, digits, hyphen,
 # underscore. Enumeration needs to apply it per directory, where a message
 # would be wrong — so the rule lives here and `_claude_validate_name` is the
-# speaking wrapper, and the two can never drift apart.
+# speaking wrapper, and the two can never drift apart. A new name must also
+# not start with a hyphen; that is the wrapper's, not this rule's.
 _claude_acc_name_ok() {
     [[ "$1" =~ ^[a-zA-Z0-9_-]+$ ]]
 }
 
 _claude_validate_name() {
     local name="$1"
-    if ! _claude_acc_name_ok "$name"; then
+    # No leading hyphen for a new name, the same rule as the binary's
+    # `validate_name`: it reads `-work` as a flag, and here `-s` or `-f`
+    # would be taken as one. `_claude_acc_name_ok` stays without it, since an
+    # account named before this rule is still listed and reachable.
+    if ! _claude_acc_name_ok "$name" || [[ "$name" == -* ]]; then
         _msg name_invalid
         return 1
     fi
+}
+
+# `_claude_validate_name` for an account that already exists: a name from
+# before a leading hyphen was refused stays usable while its directory is
+# there, as the binary's `validate_existing_name` does. Creating one under
+# such a name is still refused. The directory to look in defaults to the
+# accounts; Desktop profiles pass theirs.
+_claude_validate_existing_name() {
+    local name="$1" dir="${2:-$CLAUDE_SWITCH_ACCOUNTS_DIR}"
+    if _claude_acc_name_ok "$name" && [[ -d "$dir/$name" ]]; then
+        return 0
+    fi
+    _claude_validate_name "$name"
 }
 
 # --- Init ---
@@ -437,8 +455,9 @@ _claude_switch_init() {
 # `list`, a line of `usage`, a completion candidate and a finding of
 # `doctor`, which then advised `claude-acc login work.lock` — a name `login`
 # refuses — and an account `_claude_ensure_ide_symlinks` then wrote a symlink
-# into. Same rule as `validate_name` in src/config.rs: ASCII letters,
-# digits, hyphen, underscore.
+# into. Same rule as `read_accounts_dir` in src/config.rs: ASCII letters,
+# digits, hyphen, underscore — without the leading-hyphen ban on new names,
+# so an account named before it is still listed.
 #
 # `(N/)` does not match a symlink, which matches the Rust side:
 # `list_accounts` never listed one either, and `gui::account_dir` refuses
@@ -833,6 +852,8 @@ _claude_acc_add() {
 }
 
 _claude_acc_login() {
+    # `--` before the name, as the binary needs for `-work` and suggests.
+    [[ "${1:-}" == "--" ]] && shift
     local name="${1:-}"
     if [[ -z "$name" ]]; then
         _msg login_usage
@@ -856,7 +877,7 @@ _claude_acc_login() {
         return
     fi
 
-    _claude_validate_name "$name" || return 1
+    _claude_validate_existing_name "$name" || return 1
 
     local acc_dir="$CLAUDE_SWITCH_ACCOUNTS_DIR/$name"
     if [[ ! -d "$acc_dir" ]]; then
@@ -887,6 +908,8 @@ _claude_acc_remove() {
             # keeps holding the disk space, and an account dir is the kind
             # of thing someone may want off the machine rather than in a bin.
             --purge)    purge=true ;;
+            # The name follows, even one shaped like a flag.
+            --) shift; break ;;
             *) break ;;
         esac
         shift
@@ -903,7 +926,7 @@ _claude_acc_remove() {
         return 1
     fi
 
-    _claude_validate_name "$name" || return 1
+    _claude_validate_existing_name "$name" || return 1
 
     local acc_dir="$CLAUDE_SWITCH_ACCOUNTS_DIR/$name"
     if [[ ! -d "$acc_dir" ]]; then
@@ -986,6 +1009,8 @@ _claude_acc_to_trash() {
 }
 
 _claude_acc_default() {
+    # `--` before the name, as the binary needs for `-work` and suggests.
+    [[ "${1:-}" == "--" ]] && shift
     local name="${1:-}"
     if [[ -z "$name" ]]; then
         local current email label
@@ -1008,7 +1033,7 @@ _claude_acc_default() {
         return
     fi
 
-    _claude_validate_name "$name" || return 1
+    _claude_validate_existing_name "$name" || return 1
 
     if [[ ! -d "$CLAUDE_SWITCH_ACCOUNTS_DIR/$name" ]]; then
         _msg default_not_found "$name"
@@ -1022,6 +1047,8 @@ _claude_acc_default() {
 }
 
 _claude_acc_link() {
+    # `--` before the name, as the binary needs for `-work` and suggests.
+    [[ "${1:-}" == "--" ]] && shift
     local name="${1:-}"
     if [[ -z "$name" ]]; then
         _msg link_usage
@@ -1030,7 +1057,7 @@ _claude_acc_link() {
     fi
 
     if [[ "$name" != "default" ]]; then
-        _claude_validate_name "$name" || return 1
+        _claude_validate_existing_name "$name" || return 1
     fi
 
     if [[ "$name" != "default" && ! -d "$CLAUDE_SWITCH_ACCOUNTS_DIR/$name" ]]; then
@@ -1251,6 +1278,9 @@ _claude_acc_clone_settings() {
             # `_claude_acc_desktop_clone_config` carries a comment about.
             --from)   from="${2:-}"; from_given=1; shift; (( $# )) && shift ;;
             --from=*) from="${1#--from=}"; from_given=1; shift ;;
+            # Everything after `--` is a name, even `-work`, as the binary
+            # takes it.
+            --)       shift; rest+=("$@"); break ;;
             *)        rest+=("$1"); shift ;;
         esac
     done
@@ -1273,7 +1303,9 @@ _claude_acc_clone_settings() {
         _msg reserved_name "$name"
         return 1
     fi
-    _claude_validate_name "$name" || return 1
+    # An existing account, as the binary's `validate_existing_name`: a name
+    # from before the hyphen rule is still seeded.
+    _claude_validate_existing_name "$name" || return 1
     local acc_dir="$CLAUDE_SWITCH_ACCOUNTS_DIR/$name"
     if [[ ! -d "$acc_dir" ]]; then
         _msg login_not_found "$name"
@@ -1289,7 +1321,7 @@ _claude_acc_clone_settings() {
     if [[ -z "$from" || "$from" == "default" ]]; then
         source="$HOME/.claude"
     else
-        _claude_validate_name "$from" || return 1
+        _claude_validate_existing_name "$from" || return 1
         if [[ "$from" == "$name" ]]; then
             _msg clone_settings_same_account "$name"
             return 1
@@ -1308,6 +1340,8 @@ _claude_acc_clone_settings() {
 # the current shell's active account. `default` runs without
 # CLAUDE_CONFIG_DIR (standard ~/.claude/).
 _claude_acc_run() {
+    # `--` before the name, as the binary needs for `-work` and suggests.
+    [[ "${1:-}" == "--" ]] && shift
     local name="${1:-}"
     if [[ -z "$name" ]]; then
         _msg run_usage
@@ -1331,7 +1365,7 @@ _claude_acc_run() {
         return $?
     fi
 
-    _claude_validate_name "$name" || return 1
+    _claude_validate_existing_name "$name" || return 1
 
     local acc_dir="$CLAUDE_SWITCH_ACCOUNTS_DIR/$name"
     if [[ ! -d "$acc_dir" ]]; then
@@ -1480,7 +1514,9 @@ _claude_acc_desktop_name_ok() {
         _msg desktop_no_default
         return 1
     fi
-    _claude_validate_name "$name"
+    # `desktop add` still cannot create such a name: with the directory there
+    # it stops at desktop_exists.
+    _claude_validate_existing_name "$name" "$CLAUDE_SWITCH_DESKTOP_DIR"
 }
 
 _claude_acc_desktop_add() {
@@ -2679,6 +2715,9 @@ _claude_acc_lock() {
     while (( $# )); do
         case "$1" in
             -f|--force) force=1; shift ;;
+            # As the binary needs for `-work` and suggests: everything after
+            # `--` is the name, even one shaped like a flag (`-f`).
+            --) shift; name="${1:-}"; break ;;
             *) name="$1"; shift ;;
         esac
     done

@@ -4,8 +4,33 @@ use std::path::{Path, PathBuf};
 
 /// Account names: ASCII letters, digits, hyphens, underscores. Rejects path
 /// separators, regex metacharacters, whitespace, and unicode — anything
-/// unsafe in a filesystem path or shell expansion.
+/// unsafe in a filesystem path or shell expansion — and a leading hyphen:
+/// `claude-acc`'s argument parser reads `-work` as a flag, so an account by
+/// that name could be created with `--` but not addressed without it.
 pub fn validate_name(name: &str) -> bool {
+    !name.starts_with('-') && safe_chars(name)
+}
+
+/// `validate_name` for an account that already exists. A name the rule
+/// accepted before a leading hyphen was refused (`-work`) stays reachable
+/// while its directory is there, so an account made then can still be
+/// listed, used and removed. Creating one under such a name is still
+/// refused: `add`, `import` and `desktop add` keep `validate_name`.
+/// `clone-settings` addresses, both its target and `--from`.
+pub fn validate_existing_name(config: &AppConfig, name: &str) -> bool {
+    validate_existing_name_in(&config.accounts_dir(), name)
+}
+
+/// The same rule for names that live as directories under `dir`: the
+/// accounts, or Claude Desktop's profiles. `safe_chars` is checked first, so
+/// a name like `../etc` never reaches the filesystem.
+pub fn validate_existing_name_in(dir: &Path, name: &str) -> bool {
+    validate_name(name) || (safe_chars(name) && dir.join(name).is_dir())
+}
+
+/// Letters, digits, hyphens and underscores, and at least one character:
+/// nothing that could leave the accounts directory or break `links`.
+fn safe_chars(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
@@ -155,8 +180,10 @@ impl AppConfig {
             }
             // In the order a command checks them. The name first: one that
             // refuses the name never looks at the entry at all, so what the
-            // entry is cannot change the answer.
-            if !validate_name(&name) {
+            // entry is cannot change the answer. The characters only, not the
+            // leading-hyphen rule: `validate_existing_name` still reaches an
+            // account named before it, so `list` has to show one.
+            if !safe_chars(&name) {
                 out.unnamed.push(name);
                 continue;
             }
@@ -372,6 +399,33 @@ mod tests {
     }
 
     #[test]
+    fn validate_name_rejects_a_leading_hyphen() {
+        // Regression: `-work` passed, and then `claude-acc login -work`
+        // failed with "unexpected argument '-w'".
+        assert!(!validate_name("-work"));
+        assert!(!validate_name("-"));
+        assert!(!validate_name("--"));
+        assert!(validate_name("work-"));
+        assert!(validate_name("_work"));
+    }
+
+    #[test]
+    fn an_existing_account_keeps_a_name_from_before_the_hyphen_rule() {
+        let config = temp_config("existing-name");
+        config.init().unwrap();
+        // Not on disk: refused, as for a new name.
+        assert!(!validate_existing_name(&config, "-work"));
+        fs::create_dir_all(config.account_path("-work")).unwrap();
+        assert!(validate_existing_name(&config, "-work"));
+        assert!(validate_existing_name(&config, "work"));
+        // The other rules still hold, directory or not.
+        assert!(!validate_existing_name(&config, ""));
+        assert!(!validate_existing_name(&config, "../etc"));
+        assert!(!validate_name("-work"));
+        let _ = fs::remove_dir_all(&config.base_dir);
+    }
+
+    #[test]
     fn validate_name_rejects_empty() {
         assert!(!validate_name(""));
     }
@@ -503,6 +557,22 @@ mod tests {
             c.read_accounts_dir().unwrap().unnamed,
             vec!["notes.txt", "work lock", "work.lock"]
         );
+        let _ = fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn an_account_named_before_the_hyphen_rule_is_still_listed() {
+        // Regression: merging the leading-hyphen rule into the listing made
+        // `accounts/-work` vanish from `list`, `usage` and completion, while
+        // `validate_existing_name` still let every command reach it.
+        let c = temp_config("list-hyphen");
+        let dir = c.accounts_dir();
+        fs::create_dir_all(dir.join("-work")).unwrap();
+        fs::create_dir_all(dir.join("work")).unwrap();
+
+        let read = c.read_accounts_dir().unwrap();
+        assert_eq!(read.accounts, vec!["-work", "work"]);
+        assert_eq!(read.unnamed, Vec::<String>::new());
         let _ = fs::remove_dir_all(&c.base_dir);
     }
 
