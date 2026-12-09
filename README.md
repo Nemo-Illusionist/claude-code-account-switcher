@@ -70,7 +70,7 @@ claude-acc link work
 | `claude-acc` | Help |
 | `claude-acc list` | List all accounts |
 | `claude-acc add <name>` | Add account (runs `claude login`); add `-s` / `--seed` to seed from `~/.claude/` |
-| `claude-acc clone-settings <name>` | Copy `settings.json` / `CLAUDE.md` / `agents/` / `plugins/` / etc. from `~/.claude/` into an existing account |
+| `claude-acc clone-settings <name> [--from <account>]` | Copy `settings.json` / `CLAUDE.md` / `agents/` / `plugins/` / etc. into an existing account — from another account with `--from`, otherwise from `~/.claude/` |
 | `claude-acc import <name> <path>` | Adopt an existing config dir as an account (no re-login); `--move` to relocate |
 | `claude-acc login <name>` | Re-login to an account |
 | `claude-acc remove <name>` | Remove account — to the Trash, or `--purge` to delete outright |
@@ -94,6 +94,7 @@ claude-acc link work
 | `claude-acc whoami` | Print the email (or name) of the active account |
 | `claude-acc lock <name>` | Pin an account to the identity it is signed in as (`--force` to re-pin) |
 | `claude-acc doctor [--json]` | Audit each account's actual OAuth identity, and report drift from the pin |
+| `claude-acc chrome [<name>] [--on\|--off]` | Show, or turn on and off, Claude in Chrome for an account — Claude Code keeps that switch per config dir |
 | `claude-acc install` | Install binary and shell integration |
 | `claude-acc update [--check]` | Update the binary to the latest GitHub release |
 
