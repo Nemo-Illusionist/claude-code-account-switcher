@@ -121,7 +121,7 @@ Claude Desktop profiles:
     ~/Library/…/Claude/  (the app's own profile)
 ```
 
-**About that keychain prompt.** The desktop app stores its token the way every Chromium app does on macOS: encrypted with a key kept in the keychain entry `Claude Safe Storage`, whose access list names only the app itself. Reading it therefore asks you for your login keychain password — once, if you pick "Always Allow". That is a real thing to be asked for, so `desktop usage` says what it is about to do *before* the dialog appears rather than after, and nothing else in this tool ever touches that entry. Decline and you lose this one listing; everything else keeps working.
+**About that keychain prompt.** The desktop app stores its token the way every Chromium app does on macOS: encrypted with a key kept in the keychain entry `Claude Safe Storage`, whose access list names only the app itself. Reading it therefore asks you for your login keychain password — once, if you pick "Always Allow". That is a real thing to be asked for, so `desktop usage` says what it is about to do *before* the dialog appears rather than after, and nothing else in this tool touches that entry except the manager's Usage… on its Desktop page, which reads it the same way and also says so first. Decline and you lose this one listing; everything else keeps working.
 
 **Often you will not need it.** When the account a profile is signed into is also one of the accounts this tool manages, `desktop list` names it from that account's own `.claude.json` — a uuid match between two local files, no keychain prompt and no network:
 
@@ -145,6 +145,22 @@ Claude Desktop profiles:
 Not an identity anyone recognises, but enough to see that two profiles are two different accounts.
 
 > `desktop usage` is a Rust-CLI feature. Decrypting the token needs PBKDF2-HMAC-SHA1 and AES-128-CBC with an explicit key — stock macOS ships LibreSSL, whose `openssl` has no `kdf` subcommand, so the shell script would need Homebrew's OpenSSL or Python to do it. It shows the uuid instead.
+
+### When the CLI's login ends but Desktop's has not (Windows)
+
+The CLI and the desktop app sign in separately, and their logins end separately. When Claude Code's refresh token reaches its time limit, Claude Code wipes the account's `.credentials.json` and asks you to log in again — while a Desktop profile signed in as the same person still works.
+
+On Windows the tool covers that gap on its own. Whenever it sets up an account — `activate` on every `cd`, the VS Code wrapper, `claude-acc run` — and finds the CLI login gone, it looks for a Desktop profile signed in as the same account (matched by uuid) and lends its access token to the CLI. No command, no prompt.
+
+What it does not do:
+
+- **Touch a login that still works.** A `.credentials.json` with a refresh token is Claude Code's to renew, and is left alone.
+- **Take Desktop's refresh token.** Only the access token is lent. When it expires, open the desktop app once — it renews its own — and the next `cd` lends the new one.
+- **Cross accounts.** No profile signed in as that uuid, no token.
+
+A lent token carries the scopes Desktop asked for, which do not include `user:mcp_servers` or `user:plugins`, so claude.ai connectors and plugins may not be available until you run `claude-acc login <name>`.
+
+macOS is not covered: reading a profile's token there means the keychain prompt [above](#which-account-each-profile-is-signed-in-as-desktop-usage), and that cannot appear on every `cd`.
 
 ### Not paying for the runtime twice (`clone-runtime`)
 

@@ -60,6 +60,7 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str, args: &[String]) {
     }
 
     let acc_dir = config.account_path(name);
+    claude_acc::desktop_fallback::fill(config, &acc_dir);
     super::session::preflight_resume(config, i18n, args, name, &acc_dir);
     std::process::exit(super::spawn_claude(
         build_command(args, Some(&acc_dir)),
