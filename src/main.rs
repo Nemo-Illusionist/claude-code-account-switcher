@@ -1,19 +1,16 @@
 mod chrome;
 mod commands;
-mod desktop;
-mod desktop_auth;
-// APFS clonefile and /bin/cp -c; the whole mechanism is macOS's.
-#[cfg(target_os = "macos")]
-mod desktop_runtime;
 mod i18n;
 mod ide;
-mod seed;
-mod trash;
-mod vscode;
 mod windows_invocation;
 
 use clap::{Parser, Subcommand};
-use claude_acc::{config, environment, identity, quoting, resolve, sessions};
+#[cfg(target_os = "macos")]
+use claude_acc::desktop_runtime;
+use claude_acc::{
+    config, desktop, desktop_auth, environment, identity, import, quoting, resolve, seed, sessions,
+    statusline, trash, update, vscode,
+};
 use commands::activate::ShellSyntax;
 use config::AppConfig;
 use i18n::I18n;
@@ -351,6 +348,14 @@ fn should_show_update_hint(command: &Option<Commands>) -> bool {
 }
 
 fn main() {
+    // Run as the Windows VS Code wrapper: its arguments are the extension's
+    // binary and that binary's own, nothing clap should read.
+    if std::env::args_os()
+        .next()
+        .is_some_and(|argv0| claude_acc::vscode::invoked_as_wrapper(&argv0))
+    {
+        std::process::exit(commands::vscode::wrap(&AppConfig::new(), &I18n::new()));
+    }
     let cli = Cli::parse();
     let config = AppConfig::new();
     config
