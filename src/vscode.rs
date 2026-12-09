@@ -62,17 +62,27 @@ const KNOWN_EDITORS: &[(&str, &str)] = &[
 
 /// `<config root>/<dir>/User/settings.json`, wherever that is here.
 pub fn settings_path(dir: &str) -> Option<PathBuf> {
-    dirs::config_dir().map(|c| c.join(dir).join("User").join("settings.json"))
+    dirs::config_dir().map(|root| settings_path_in(&root, dir))
+}
+
+/// [`settings_path`] under a given config root.
+pub fn settings_path_in(root: &Path, dir: &str) -> PathBuf {
+    root.join(dir).join("User").join("settings.json")
 }
 
 /// Editors actually installed: the `User` directory exists. `settings.json`
 /// itself may not — a profile that has never been customised has none, and
 /// writing one is fine.
 pub fn detect_editors() -> Vec<Editor> {
+    dirs::config_dir().map_or_else(Vec::new, |root| detect_editors_in(&root))
+}
+
+/// [`detect_editors`] under a given config root.
+pub fn detect_editors_in(root: &Path) -> Vec<Editor> {
     KNOWN_EDITORS
         .iter()
         .filter_map(|(label, dir)| {
-            let settings = settings_path(dir)?;
+            let settings = settings_path_in(root, dir);
             settings.parent()?.is_dir().then_some(Editor {
                 label,
                 settings: settings.clone(),
@@ -84,7 +94,34 @@ pub fn detect_editors() -> Vec<Editor> {
 
 /// Where the wrapper lives once installed.
 pub fn wrapper_path(base_dir: &Path) -> PathBuf {
-    base_dir.join("bin").join(WRAPPER_NAME)
+    if cfg!(windows) {
+        base_dir.join("bin").join(format!("{WRAPPER_NAME}.exe"))
+    } else {
+        base_dir.join("bin").join(WRAPPER_NAME)
+    }
+}
+
+/// Whether this process was started as the wrapper: on Windows the wrapper
+/// is a copy of `claude-acc.exe` under the wrapper's name (see
+/// `install_wrapper`), and it is told apart from a plain `claude-acc` by the
+/// name it was run under.
+pub fn invoked_as_wrapper(argv0: &std::ffi::OsStr) -> bool {
+    Path::new(argv0)
+        .file_stem()
+        .is_some_and(|stem| stem.eq_ignore_ascii_case(WRAPPER_NAME))
+}
+
+/// Write `bin\claude-vscode.exe`: a copy of `claude-acc.exe` that acts as
+/// the wrapper when it runs under that name. Not a `.cmd`: Node refuses to
+/// spawn a batch file without a shell since its April 2024 security release
+/// (CVE-2024-27980), and the extension's way of spawning it is not ours to
+/// rely on. Always overwrites, as the Unix wrapper does.
+#[cfg(windows)]
+pub fn install_wrapper(base_dir: &Path, claude_acc_bin: &Path) -> std::io::Result<PathBuf> {
+    let wrapper = wrapper_path(base_dir);
+    fs::create_dir_all(base_dir.join("bin"))?;
+    fs::copy(claude_acc_bin, &wrapper)?;
+    Ok(wrapper)
 }
 
 /// Write `~/.claude-switch/bin/claude-vscode`. Always overwrites, like the
@@ -115,10 +152,20 @@ pub fn install_wrapper(base_dir: &Path, claude_acc_bin: &Path) -> std::io::Resul
 /// not write those — but silently doing nothing for someone on a second
 /// profile is worse than saying so.
 pub fn extra_profiles(dir: &str) -> Vec<String> {
-    let Some(root) = dirs::config_dir() else {
-        return Vec::new();
-    };
-    let Ok(entries) = fs::read_dir(root.join(dir).join("User").join("profiles")) else {
+    dirs::config_dir().map_or_else(Vec::new, |root| extra_profiles_in(&root, dir))
+}
+
+/// [`extra_profiles`] under a given config root. The editor's own list of
+/// profiles is preferred over the directories, which cannot say whether a
+/// profile keeps its own settings; the directories are the fallback when
+/// that list is absent.
+pub fn extra_profiles_in(root: &Path, dir: &str) -> Vec<String> {
+    let user = root.join(dir).join("User");
+    let storage = fs::read_to_string(user.join("globalStorage").join("storage.json"));
+    if let Some(names) = storage.ok().and_then(|s| profiles_with_own_settings(&s)) {
+        return names;
+    }
+    let Ok(entries) = fs::read_dir(user.join("profiles")) else {
         return Vec::new();
     };
     let mut names: Vec<String> = entries
@@ -128,6 +175,34 @@ pub fn extra_profiles(dir: &str) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// Names of the profiles in `User/globalStorage/storage.json` that keep a
+/// `settings.json` of their own. One with `useDefaultFlags.settings` reads
+/// the default profile's file, so what we write reaches it too — VS Code
+/// 1.144 ships a built-in "Agents" profile (`profiles/builtin/agents`) set
+/// up exactly that way, which the directories alone reported as missed.
+/// `None` when the file lists no profiles, which leaves the call to the
+/// directories.
+fn profiles_with_own_settings(storage: &str) -> Option<Vec<String>> {
+    let storage: serde_json::Value = serde_json::from_str(storage).ok()?;
+    let profiles = storage.get("userDataProfiles")?.as_array()?;
+    let mut names: Vec<String> = profiles
+        .iter()
+        .filter(|p| {
+            p.pointer("/useDefaultFlags/settings")
+                .and_then(|v| v.as_bool())
+                != Some(true)
+        })
+        .filter_map(|p| {
+            p.get("name")
+                .or_else(|| p.get("location"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .collect();
+    names.sort();
+    Some(names)
 }
 
 /// What `settings.json` currently says about the wrapper setting.
@@ -236,7 +311,10 @@ fn write_atomically(settings: &Path, content: &str) -> std::io::Result<()> {
         Ok(meta) if meta.file_type().is_symlink() => fs::canonicalize(settings)?,
         _ => settings.to_path_buf(),
     };
-    let tmp = target.with_extension("json.claude-acc-tmp");
+    // One name per process: the CLI and the manager can both write this
+    // file, and a shared temporary would let their bytes mix before the
+    // rename, as #168 found for `config`.
+    let tmp = target.with_extension(format!("json.claude-acc-tmp.{}", std::process::id()));
     fs::write(&tmp, content)?;
     // The rename gives the target the temporary's permissions, so carry the
     // original's across rather than silently resetting someone's mode.
@@ -249,6 +327,50 @@ fn write_atomically(settings: &Path, content: &str) -> std::io::Result<()> {
             let _ = fs::remove_file(&tmp);
             Err(e)
         }
+    }
+}
+
+/// What installing does with one editor, given what its settings.json
+/// says. The CLI's `vscode install` and the manager both decide through it.
+/// Split out from the loop so the policy can be checked without a
+/// filesystem, an editor, or a terminal to print to.
+#[derive(Debug, PartialEq)]
+pub enum InstallAction {
+    Write,
+    AlreadySetUp,
+    /// Someone else's launcher. Replaced only with `--force`.
+    RefuseForeign(String),
+    /// Never overwritten, `--force` or not: forcing is for replacing a
+    /// wrapper, not for writing over a file we could not read.
+    RefuseUnreadable,
+}
+
+pub fn plan_install(state: &WrapperState, force: bool) -> InstallAction {
+    match state {
+        WrapperState::Unreadable => InstallAction::RefuseUnreadable,
+        _ if force => InstallAction::Write,
+        WrapperState::Ours => InstallAction::AlreadySetUp,
+        WrapperState::Foreign(other) => InstallAction::RefuseForeign(other.clone()),
+        WrapperState::Unset => InstallAction::Write,
+    }
+}
+
+/// What uninstalling does with one editor. There is no `--force` here: a
+/// launcher that isn't ours is not ours to remove.
+#[derive(Debug, PartialEq)]
+pub enum UninstallAction {
+    Clear,
+    KeepForeign(String),
+    RefuseUnreadable,
+}
+
+pub fn plan_uninstall(state: &WrapperState) -> UninstallAction {
+    match state {
+        WrapperState::Foreign(other) => UninstallAction::KeepForeign(other.clone()),
+        // Report it as unreadable rather than letting `clear_wrapper`
+        // surface a read error as a write failure.
+        WrapperState::Unreadable => UninstallAction::RefuseUnreadable,
+        WrapperState::Ours | WrapperState::Unset => UninstallAction::Clear,
     }
 }
 
@@ -580,6 +702,39 @@ fn skip_value(b: &[u8], i: usize) -> usize {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_wrapper_is_recognised_by_the_name_it_runs_under() {
+        use std::ffi::OsStr;
+        for name in [
+            "claude-vscode",
+            "claude-vscode.exe",
+            "/x/bin/claude-vscode.exe",
+            "CLAUDE-VSCODE.EXE",
+        ] {
+            assert!(invoked_as_wrapper(OsStr::new(name)), "{name}");
+        }
+        for name in [
+            "claude-acc",
+            "claude-acc.exe",
+            "claude",
+            "claude-vscode-old.exe",
+        ] {
+            assert!(!invoked_as_wrapper(OsStr::new(name)), "{name}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_wrapper_is_a_copy_of_the_binary_under_its_own_name() {
+        let dir = scratch("win-wrapper");
+        let bin = dir.join("claude-acc.exe");
+        fs::write(&bin, b"MZ binary").unwrap();
+        let wrapper = install_wrapper(&dir, &bin).unwrap();
+        assert_eq!(wrapper, dir.join("bin").join("claude-vscode.exe"));
+        assert_eq!(fs::read(&wrapper).unwrap(), b"MZ binary");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     const KEY: &str = WRAPPER_SETTING;
 
     #[test]
@@ -817,6 +972,60 @@ mod tests {
         }
     }
 
+    // Regression: VS Code 1.144's built-in "Agents" profile reads the default
+    // settings, yet its `profiles/builtin` directory made status and the
+    // manager warn that windows on it would ignore the account.
+    #[test]
+    fn a_profile_on_the_default_settings_is_not_reported() {
+        let storage = r#"{"userDataProfiles": [{"location": "builtin/agents", "name": "Agents",
+            "useDefaultFlags": {"settings": true, "keybindings": true, "extensions": true}}]}"#;
+        assert_eq!(profiles_with_own_settings(storage), Some(vec![]));
+    }
+
+    #[test]
+    fn profiles_with_their_own_settings_are_reported_by_name() {
+        let storage = r#"{"userDataProfiles": [
+            {"location": "-6a1f2c", "name": "Work"},
+            {"location": "builtin/agents", "name": "Agents", "useDefaultFlags": {"settings": true}},
+            {"location": "3b9e0d", "name": "Python", "useDefaultFlags": {"settings": false, "extensions": true}},
+            {"location": "77aa01"}
+        ]}"#;
+        assert_eq!(
+            profiles_with_own_settings(storage),
+            Some(vec!["77aa01".into(), "Python".into(), "Work".into()])
+        );
+    }
+
+    #[test]
+    fn storage_without_a_profile_list_says_nothing() {
+        for storage in ["{}", r#"{"userDataProfiles": "x"}"#, "not json", ""] {
+            assert_eq!(profiles_with_own_settings(storage), None, "{storage:?}");
+        }
+    }
+
+    #[test]
+    fn extra_profiles_prefer_the_editor_list_and_fall_back_to_directories() {
+        let root = scratch("profiles");
+        let user = root.join("Code").join("User");
+        fs::create_dir_all(user.join("profiles").join("builtin").join("agents")).unwrap();
+        fs::create_dir_all(user.join("profiles").join("-6a1f2c")).unwrap();
+        // No storage.json yet: the directories are all there is to go on.
+        assert_eq!(
+            extra_profiles_in(&root, "Code"),
+            vec!["-6a1f2c".to_string(), "builtin".to_string()]
+        );
+
+        fs::create_dir_all(user.join("globalStorage")).unwrap();
+        fs::write(
+            user.join("globalStorage").join("storage.json"),
+            r#"{"userDataProfiles": [{"location": "builtin/agents", "name": "Agents",
+                "useDefaultFlags": {"settings": true}}, {"location": "-6a1f2c", "name": "Work"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(extra_profiles_in(&root, "Code"), vec!["Work".to_string()]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn set_then_remove_returns_the_file_to_where_it_started() {
         let src = "{\n    // keep\n    \"editor.fontSize\": 13\n}\n";
@@ -1030,6 +1239,27 @@ mod tests {
     }
 
     #[test]
+    fn another_writers_temporary_is_neither_used_nor_removed() {
+        // The CLI and the manager both write here. A temporary under one
+        // shared name would let one process's bytes land in the other's
+        // file before the rename (#168 found that for `config`).
+        let dir = scratch("atomic-shared");
+        let settings = dir.join("settings.json");
+        let theirs = dir.join("settings.json.claude-acc-tmp");
+        fs::write(&settings, "{}\n").unwrap();
+        fs::write(&theirs, "another process, half written").unwrap();
+        assert!(set_wrapper(&settings, &dir.join("bin").join(WRAPPER_NAME)).unwrap());
+        assert_eq!(
+            fs::read_to_string(&theirs).unwrap(),
+            "another process, half written"
+        );
+        assert!(
+            read_string_value(&fs::read_to_string(&settings).unwrap(), WRAPPER_SETTING).is_some()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn writing_leaves_no_temporary_behind_and_keeps_the_files_mode() {
         // The write goes via a sibling temp + rename so the editor's live
         // config is never briefly zero-length. The temp must not survive,
@@ -1150,5 +1380,77 @@ mod tests {
     fn settings_path_ends_where_vs_code_keeps_it() {
         let p = settings_path("Code").unwrap();
         assert!(p.ends_with("Code/User/settings.json") || p.ends_with(r"Code\User\settings.json"));
+    }
+
+    fn foreign() -> WrapperState {
+        WrapperState::Foreign("/opt/other/launcher".to_string())
+    }
+
+    #[test]
+    fn install_writes_where_nothing_is_set_and_skips_what_is_already_ours() {
+        assert_eq!(
+            plan_install(&WrapperState::Unset, false),
+            InstallAction::Write
+        );
+        assert_eq!(
+            plan_install(&WrapperState::Ours, false),
+            InstallAction::AlreadySetUp
+        );
+    }
+
+    #[test]
+    fn install_refuses_a_foreign_wrapper_until_forced() {
+        // Regression guard: inverting this condition would silently replace
+        // another tool's launcher and break it, with nothing said.
+        assert_eq!(
+            plan_install(&foreign(), false),
+            InstallAction::RefuseForeign("/opt/other/launcher".to_string())
+        );
+        assert_eq!(plan_install(&foreign(), true), InstallAction::Write);
+    }
+
+    #[test]
+    fn force_rewrites_our_own_wrapper_rather_than_reporting_it_set_up() {
+        // `--force` after the wrapper path moved has to actually rewrite it.
+        assert_eq!(
+            plan_install(&WrapperState::Ours, true),
+            InstallAction::Write
+        );
+    }
+
+    #[test]
+    fn force_never_writes_over_a_file_that_could_not_be_read() {
+        // Forcing replaces a wrapper. It is not permission to overwrite a
+        // settings.json we failed to parse or failed to read at all — that
+        // is how the whole file gets lost.
+        for force in [false, true] {
+            assert_eq!(
+                plan_install(&WrapperState::Unreadable, force),
+                InstallAction::RefuseUnreadable,
+                "force={force}"
+            );
+        }
+    }
+
+    #[test]
+    fn uninstall_clears_ours_and_does_nothing_where_nothing_is_set() {
+        assert_eq!(plan_uninstall(&WrapperState::Ours), UninstallAction::Clear);
+        assert_eq!(plan_uninstall(&WrapperState::Unset), UninstallAction::Clear);
+    }
+
+    #[test]
+    fn uninstall_leaves_a_foreign_wrapper_alone() {
+        assert_eq!(
+            plan_uninstall(&foreign()),
+            UninstallAction::KeepForeign("/opt/other/launcher".to_string())
+        );
+    }
+
+    #[test]
+    fn uninstall_reports_an_unreadable_file_instead_of_a_write_failure() {
+        assert_eq!(
+            plan_uninstall(&WrapperState::Unreadable),
+            UninstallAction::RefuseUnreadable
+        );
     }
 }
