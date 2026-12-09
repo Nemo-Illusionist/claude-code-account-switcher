@@ -49,6 +49,13 @@ nothing on any real profile, and it shipped. Run them locally the same way:
 for t in tests/shell/*.zsh; do zsh "$t"; done
 ```
 
+`shell/init.ps1` has its own, `tests/shell/pwsh_activate.ps1`, which CI runs
+under `pwsh` on Linux:
+
+```sh
+pwsh -NoProfile -Command ". ./tests/shell/pwsh_activate.ps1"
+```
+
 A shell fix belongs there whenever the behaviour can be pinned to a file the
 test writes — which is most of them, since these functions read JSON and
 directories rather than talking to the network.
