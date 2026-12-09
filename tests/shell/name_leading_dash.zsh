@@ -21,6 +21,16 @@ mkdir -p "$HOME/.claude"
 export CLAUDE_ACC_LANG=en
 source "${0:A:h:h:h}/claude-switch.sh" >/dev/null 2>&1
 
+# The script is written for BSD sed (`sed -i ''`). CI runs this on Linux,
+# where GNU sed would read the '' as its script and `default` would never
+# land. Same shim as config_lock.zsh.
+if sed --version >/dev/null 2>&1; then
+    sed() {
+        if [[ "$1" == -i && "$2" == "" ]]; then shift 2; command sed -i "$@"
+        else command sed "$@"; fi
+    }
+fi
+
 check() {
     local name="$1" want="$2" got
     if _claude_validate_name "$name" >/dev/null 2>&1; then got=accepted; else got=refused; fi
