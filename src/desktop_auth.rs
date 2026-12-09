@@ -45,6 +45,10 @@ pub struct TokenEntry {
     pub has_profile_scope: bool,
     /// Unix seconds, from `expiresAt` (milliseconds in the file).
     pub expires_at: Option<i64>,
+    /// The whole cache key: which account, organisation and scopes.
+    pub key: String,
+    pub subscription_type: Option<String>,
+    pub rate_limit_tier: Option<String>,
 }
 
 /// The account uuid the app last signed in as, straight out of `config.json`
@@ -143,6 +147,9 @@ pub fn parse_cache(plain: &str) -> Vec<TokenEntry> {
                     .get("expiresAt")
                     .and_then(|v| v.as_i64())
                     .map(|ms| ms / 1000),
+                key: key.clone(),
+                subscription_type: text_field(value, "subscriptionType"),
+                rate_limit_tier: text_field(value, "rateLimitTier"),
             })
         })
         .collect()
@@ -176,30 +183,44 @@ pub enum TokenResult {
     Expired,
 }
 
-/// The profile's live access token. Every step can fail softly, and each
-/// failure is a different thing to tell the user, hence the enum.
-pub fn profile_token(profile: &Path) -> TokenResult {
+fn text_field(value: &serde_json::Value, name: &str) -> Option<String> {
+    value.get(name).and_then(|v| v.as_str()).map(String::from)
+}
+
+/// Every entry of the profile's token cache, decrypted. The error says why
+/// there are none, in `profile_token`'s terms.
+pub fn profile_entries(profile: &Path) -> Result<Vec<TokenEntry>, TokenResult> {
     let Some(blob) = token_blob(profile) else {
-        return TokenResult::NotSignedIn;
+        return Err(TokenResult::NotSignedIn);
     };
     let plain = if cfg!(windows) {
         let Some(key) = windows_key(profile) else {
-            return TokenResult::NoKeychain;
+            return Err(TokenResult::NoKeychain);
         };
         decrypt_gcm(&blob, &key)
     } else {
         let Some(password) = safe_storage_password() else {
-            return TokenResult::NoKeychain;
+            return Err(TokenResult::NoKeychain);
         };
         decrypt(&blob, &derive_key(&password))
     };
     let Some(plain) = plain else {
-        return TokenResult::Unreadable;
+        return Err(TokenResult::Unreadable);
     };
     let entries = parse_cache(&plain);
     if entries.is_empty() {
-        return TokenResult::Unreadable;
+        return Err(TokenResult::Unreadable);
     }
+    Ok(entries)
+}
+
+/// The profile's live access token. Every step can fail softly, and each
+/// failure is a different thing to tell the user, hence the enum.
+pub fn profile_token(profile: &Path) -> TokenResult {
+    let entries = match profile_entries(profile) {
+        Ok(entries) => entries,
+        Err(why) => return why,
+    };
     match pick(&entries, now_secs()) {
         Some(entry) => TokenResult::Ok(entry.token.clone()),
         None => TokenResult::Expired,
@@ -211,7 +232,8 @@ pub fn profile_token(profile: &Path) -> TokenResult {
 // key wrapped with DPAPI for the current user. A `v10` blob is AES-256-GCM
 // under that key: a 12-byte nonce, the ciphertext, a 16-byte tag. This is
 // Chromium's documented scheme; that Claude Desktop's Electron uses it for
-// the token cache is expected, not yet checked against a Windows install.
+// the token cache was checked against Claude Desktop 5.1231.2 on Windows,
+// whose keys read `acct:<accountUuid>|<uuid>:<orgUuid>:<audience>:<scopes>`.
 
 /// The DPAPI-wrapped key out of a profile's `Local State`, without its
 /// `DPAPI` marker.
@@ -332,7 +354,7 @@ fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
