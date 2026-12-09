@@ -834,9 +834,17 @@ mod tests {
         // one that happened to be there.
         assert_eq!(
             written["statusLine"]["command"].as_str().unwrap(),
+            // By hand rather than through `statusline::entry`, the code under
+            // test: forward slashes, as Git Bash runs it on Windows.
             format!(
                 "{} statusline",
-                command_path(&config.base_dir.join("bin").join(binary_name()))
+                config
+                    .base_dir
+                    .join("bin")
+                    .join(crate::config::binary_name())
+                    .display()
+                    .to_string()
+                    .replace('\\', "/")
             )
         );
         assert_eq!(written["statusLine"]["type"], "command");
