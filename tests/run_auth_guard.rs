@@ -101,6 +101,9 @@ case "$action" in
     add-generic-password)
         [ "$have_blob" = 1 ] || exit 1
         if [ -f "$file" ] && [ "$update" = 0 ]; then exit 45; fi
+        # A Keychain that reads but refuses writes: the restore then cannot
+        # undo the collateral write, and must say so.
+        [ -z "${{CC_WRITE_FAIL:-}}" ] || exit 1
         printf '%s' "$blob" > "$file" ;;
     find-generic-password)
         # A Keychain that will not answer refuses every read, including of
@@ -270,6 +273,22 @@ fn a_keychain_that_will_not_answer_is_left_alone_and_said_so() {
     assert!(
         output.contains("could not read the standard account's Keychain"),
         "expected the unguarded warning, got: {output}"
+    );
+}
+
+#[test]
+fn a_restore_that_cannot_be_written_is_reported() {
+    // Otherwise the standard account quietly holds the new account's token,
+    // and the first sign of it is a `claude` start under the wrong identity.
+    let w = World::new("writefail", None);
+    w.seed(LEGACY, "standard-token");
+    w.seed(&w.standard_scoped(), "standard-token");
+
+    let (_, output) = w.run(&["setup-token"], &[("CC_WRITE_FAIL", "1")]);
+
+    assert!(
+        output.contains("could not restore the standard account's Keychain"),
+        "expected the restore-failed warning, got: {output}"
     );
 }
 

@@ -56,21 +56,38 @@ fn build_command(args: &[String], acc_dir: Option<&Path>) -> Result<Command, Inv
 ///
 /// The subcommand list is read from `claude --help` / `claude auth --help`
 /// of 2.1.346: `auth` takes `login`, `logout`, `status` and `help`, and
-/// `setup-token` is a top-level command. Only the first two write; `status`
-/// and `help` are reads, and bracketing a read would mean restoring entries
-/// for no reason.
+/// `setup-token` is a top-level command. `login` and `logout` are the ones
+/// this guards; `status` and `help` are left out because bracketing them
+/// would restore entries for no reason.
 ///
-/// **Matched against the first argument only, deliberately.** Claude Code
-/// accepts `claude [options] [command]`, so options — some of which take
-/// values — may precede the subcommand, and this tool cannot know that
-/// grammar for every build it is pointed at. Scanning the whole list
-/// instead would fire on a prompt that merely contains the word
-/// (`run <account> "how do I use setup-token"`), and a false positive is
-/// not free: the restore at the end would roll back a legitimate default
-/// login that happened in another terminal while a long session was open.
-/// So `run <account> --bare setup-token` goes unguarded. It is a shape
-/// nobody types — `setup-token` takes no options at all — and a miss leaves
-/// the old behaviour rather than breaking a new one.
+/// **This covers the commands that log in, not everything that can write a
+/// credential.** Claude Code refreshes an expired OAuth token and stores
+/// the result from an ordinary session too — its build carries
+/// `oauth_refresh_store_refused` and `secure_storage_credentials_write`
+/// next to the Keychain calls — and `/login` inside a running session never
+/// appears in an argument list at all. Neither is guarded, and guarding
+/// them would be worse: a bracket around a session that lasts hours
+/// restores, at its exit, whatever the entries were when it started,
+/// rolling back a `login default` made in another terminal meanwhile. Nor
+/// does the guard reach a credential that went to the plaintext
+/// `.credentials.json` fallback, or the companion item an oversized one is
+/// split across — only the two base services are captured.
+///
+/// **Matched against the first argument only.** Claude Code accepts
+/// `claude [options] [command]`, so options — some of which take values —
+/// may precede the subcommand, and this tool cannot know that grammar for
+/// every build it is pointed at. Scanning the whole list instead would fire
+/// on a prompt that merely contains the word
+/// (`run <account> "how do I use setup-token"`), whose bracket carries the
+/// roll-back hazard above. The cost is real misses, not only exotic ones:
+/// `run <account> --debug auth login` is exactly what someone types when a
+/// login misbehaves, and it goes unguarded. A miss leaves the behaviour
+/// that shipped before this guard existed.
+///
+/// Not interrupt-safe either: Ctrl-C at the browser prompt kills
+/// `claude-acc` along with `claude`, so the restore never runs and the
+/// collateral write stands. Same outcome as a miss — the entries are not
+/// destroyed — but it is not protection.
 fn starts_an_auth_flow(args: &[String]) -> bool {
     match args.split_first() {
         Some((first, _)) if first == "setup-token" => true,
@@ -143,7 +160,11 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str, args: &[String]) {
             guard
         },
         || super::spawn_claude(built, i18n),
-        identity::restore_side_effect_keychain,
+        |guard| {
+            if !identity::restore_side_effect_keychain(guard) {
+                i18n.print(Msg::KeychainRestoreFailed);
+            }
+        },
     );
     std::process::exit(code);
 }

@@ -75,6 +75,9 @@ case "$action" in
     add-generic-password)
         [ "$have_blob" = 1 ] || exit 1
         if [ -f "$file" ] && [ "$update" = 0 ]; then exit 45; fi
+        # CC_WRITE_FAIL stands for a Keychain that reads but will not be
+        # written to — the restore then cannot undo the collateral write.
+        [ -z "${CC_WRITE_FAIL:-}" ] || exit 1
         printf '%s' "$blob" > "$file" ;;
     find-generic-password)
         [ "${CC_READ_FAIL:-44}" = 44 ] || exit "$CC_READ_FAIL"
@@ -254,6 +257,16 @@ seed
 : > "$store/$(printf '%s' "$legacy" | tr ' /' '__')"
 _claude_acc_run omnisgm setup-token >/dev/null 2>&1
 check "empty counts as absent, so it is removed again" "<absent>" "$(entry "$legacy")"
+
+print -r -- ""
+print -r -- "a restore that will not go through:"
+
+# Silence here would leave the standard account holding the new account's
+# token with nothing said about it.
+seed
+out=$(CC_WRITE_FAIL=1 _claude_acc_run omnisgm setup-token 2>&1)
+check "the failure is reported" "1" \
+    "$(print -r -- "$out" | grep -c 'could not restore the standard')"
 
 print -r -- ""
 if (( failures )); then

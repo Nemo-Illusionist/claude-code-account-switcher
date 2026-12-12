@@ -458,11 +458,15 @@ fn write_keychain_blob(service: &str, user: &str, blob: &str) -> std::io::Result
     }
 }
 
-fn delete_keychain_blob(service: &str, user: &str) {
-    // Best-effort: nothing to delete is not an error.
-    let _ = Command::new("security")
+fn delete_keychain_blob(service: &str, user: &str) -> bool {
+    let Ok(out) = Command::new("security")
         .args(["delete-generic-password", "-s", service, "-a", user])
-        .output();
+        .output()
+    else {
+        return false;
+    };
+    // Nothing to delete is the outcome asked for, not a failure.
+    out.status.success() || out.status.code() == Some(SECURITY_ITEM_NOT_FOUND)
 }
 
 /// Re-key the Keychain OAuth entry from `from_dir`'s service name to
@@ -655,21 +659,26 @@ pub fn snapshot_side_effect_keychain() -> KeychainGuard {
     plan_guard(reads)
 }
 
-pub fn restore_side_effect_keychain(guard: KeychainGuard) {
+/// Put the captured entries back. `false` means at least one of them could
+/// not be put back, which leaves the standard account holding whatever the
+/// auth flow wrote — the caller says so rather than letting it be found out
+/// at the next `claude` start.
+#[must_use]
+pub fn restore_side_effect_keychain(guard: KeychainGuard) -> bool {
     let KeychainGuard::Taken(snapshot) = guard else {
-        return;
+        return true;
     };
     let Some(user) = whoami_short() else {
-        return;
+        return false;
     };
+    let mut ok = true;
     for (service, blob) in snapshot.0 {
-        match blob {
-            Some(b) => {
-                let _ = write_keychain_blob(&service, &user, &b);
-            }
+        ok &= match blob {
+            Some(b) => write_keychain_blob(&service, &user, &b).is_ok(),
             None => delete_keychain_blob(&service, &user),
-        }
+        };
     }
+    ok
 }
 
 fn plaintext_token(acc_dir: &Path) -> Option<String> {
@@ -1329,8 +1338,9 @@ mod tests {
         let service = "claude-acc-test-keychain-guard-disarmed";
         write_keychain_blob(service, &user, "left-alone").expect("seed write");
 
-        restore_side_effect_keychain(KeychainGuard::Unreadable);
-        restore_side_effect_keychain(KeychainGuard::NotNeeded);
+        // Both report success: there was nothing they were asked to do.
+        assert!(restore_side_effect_keychain(KeychainGuard::Unreadable));
+        assert!(restore_side_effect_keychain(KeychainGuard::NotNeeded));
 
         assert_eq!(
             read_keychain_blob(service, &user),
@@ -1368,7 +1378,7 @@ mod tests {
         write_keychain_blob(present_service, &user, "clobbered").expect("clobber write");
         write_keychain_blob(absent_service, &user, "clobbered").expect("clobber write");
 
-        restore_side_effect_keychain(KeychainGuard::Taken(snapshot));
+        assert!(restore_side_effect_keychain(KeychainGuard::Taken(snapshot)));
 
         assert_eq!(
             read_keychain_blob(present_service, &user),

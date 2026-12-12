@@ -73,7 +73,9 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str, seed_from_default: bool)
         i18n.print(Msg::KeychainGuardUnreadable);
     }
     let code = super::spawn_claude(build_login_command(&acc_dir), i18n);
-    identity::restore_side_effect_keychain(keychain_guard);
+    if !identity::restore_side_effect_keychain(keychain_guard) {
+        i18n.print(Msg::KeychainRestoreFailed);
+    }
 
     // The account directory stays — it may already be seeded, and `login` is
     // the natural retry. What must not stay is the success banner: printing

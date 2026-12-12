@@ -58,7 +58,9 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str) {
         i18n.print(Msg::KeychainGuardUnreadable);
     }
     let code = super::spawn_claude(build_login_command(Some(&acc_dir)), i18n);
-    identity::restore_side_effect_keychain(keychain_guard);
+    if !identity::restore_side_effect_keychain(keychain_guard) {
+        i18n.print(Msg::KeychainRestoreFailed);
+    }
     if code != 0 {
         std::process::exit(code);
     }

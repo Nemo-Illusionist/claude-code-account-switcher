@@ -104,6 +104,17 @@ impl I18n {
                  определяться — запустите: claude-acc login default"
                     .to_string()
             }
+            (Msg::KeychainRestoreFailed, Lang::En) => {
+                "Warning: could not restore the standard account's Keychain entries, so \
+                 they may now hold this login's credentials. Run: claude-acc login default"
+                    .to_string()
+            }
+            (Msg::KeychainRestoreFailed, Lang::Ru) => {
+                "Внимание: не удалось вернуть записи Keychain стандартного аккаунта — \
+                 возможно, в них теперь лежат учётные данные этого логина. Запустите: \
+                 claude-acc login default"
+                    .to_string()
+            }
             (Msg::ClaudeNotFound, Lang::En) => s(
                 "Couldn't find `claude` on PATH. Install Claude Code, or open \
                  a new shell if you just did.",
@@ -1434,6 +1445,9 @@ pub enum Msg {
     /// The standard account's Keychain entries could not be read, so the
     /// auth flow about to run is not guarded against overwriting them.
     KeychainGuardUnreadable,
+    /// The captured entries could not be put back, so the standard account
+    /// is left holding whatever the auth flow wrote.
+    KeychainRestoreFailed,
     LoginDone,
     RemoveNotFound(String),
     RemoveConfirm(String),

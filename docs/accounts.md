@@ -161,33 +161,45 @@ claude-acc link work-ml
 
 > Note: `claude-acc add` runs `claude login`, so you'll need to log in again (same account, just a new config directory).
 
-## Running a one-off `claude` command under an account
+## Logging in to an account with `run`
 
-`run` forwards everything after the account name to `claude`, so any
-subcommand works — not just an interactive session:
+`run` forwards everything after the account name to `claude`, so an auth flow
+can be aimed at one account without that account needing anything else —
+`claude-acc run work setup-token` is how you get a long-lived token for
+`work`. It takes the account **by name**, so no directory link is involved.
 
-```bash
-claude-acc run work setup-token      # a long-lived token for that account
-claude-acc run work mcp list         # that account's MCP servers
-claude-acc run work --version
-```
-
-No directory link is needed: `run` takes the account **by name**, so it works
-from any directory, whatever `links` says about the one you are standing in.
-
-For the authentication flows — `setup-token`, `auth login`, `auth logout` —
-`run` does one extra thing. Claude Code writes to the **standard** account's
-Keychain entries during a login even when it was scoped to another
-`CLAUDE_CONFIG_DIR`, so `run` captures those entries first and puts them back
-afterwards, exactly as `add` and `login` already did. Without it,
+That makes it a login, and a login needs the same care `add` and `login`
+take. Claude Code writes to the **standard** account's Keychain entries
+during a login even when it was scoped to another `CLAUDE_CONFIG_DIR`, so
+`run` captures those entries first and puts them back afterwards. Without it,
 `claude-acc run <account> setup-token` left `~/.claude` holding the new
 account's token.
 
-The subcommand has to come **first**, right after the account name. That is
-what `run` looks at: Claude Code accepts options before a subcommand and some
-of them take values, so no reliable rule reads further, and a loose match
-would fire on a prompt that merely mentions the word. `claude-acc run work
---bare setup-token` therefore runs unguarded.
+Three things are worth knowing about how far that reaches:
+
+- **Put the subcommand first**, right after the account name — that is what
+  `run` looks at. Options may precede a subcommand in Claude Code and some of
+  them take values, so no rule reads further reliably, and a loose match would
+  fire on a prompt that merely mentions the word. `claude-acc run work --debug
+  auth login` therefore runs unprotected.
+- **It guards the commands that log in, not everything that writes a
+  credential.** An ordinary session refreshes an expired token and stores the
+  result too, and `/login` inside a running session is not in any argument
+  list. Guarding those would be worse than not: a bracket around a session
+  that runs for hours would, at its exit, undo a `claude-acc login default`
+  made in another terminal meanwhile.
+- **If the Keychain will not answer** — locked, or the access prompt denied —
+  `run` says so and goes ahead unprotected rather than restoring. A restore
+  that cannot read an entry would delete it, which is the opposite of the
+  point. Unlock the Keychain (`security unlock-keychain`) to get the
+  protection back, and if the standard account stops resolving, `claude-acc
+  login default` puts it right. The same warning appears if the entries could
+  not be put back afterwards.
+
+With `CLAUDE_SECURESTORAGE_CONFIG_DIR` set there is nothing to guard, because
+every account shares one credential entry — see
+[Identities](identity.md) — so the login writes exactly the entry a
+restore would revert. `run` leaves the Keychain alone in that configuration.
 
 ## Importing an existing config dir
 

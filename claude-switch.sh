@@ -89,6 +89,7 @@ _claude_msg_en=(
     login_start         "Logging in to '%s'..."
     login_done          "Done."
     keychain_guard_unreadable "Warning: could not read the standard account's Keychain entries, so this login runs unprotected and may overwrite them. Unlock the Keychain (security unlock-keychain) to get the protection back; if the standard account stops resolving afterwards, run: claude-acc login default"
+    keychain_restore_failed "Warning: could not restore the standard account's Keychain entries, so they may now hold this login's credentials. Run: claude-acc login default"
     remove_usage        "Usage: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Account '%s' not found."
     remove_confirm      "Remove account '%s'? It goes to the Trash, so this is undoable. [y/N] "
@@ -251,6 +252,7 @@ _claude_msg_ru=(
     login_start         "Вхожу в '%s'..."
     login_done          "Готово."
     keychain_guard_unreadable "Внимание: не удалось прочитать записи Keychain стандартного аккаунта, поэтому этот логин выполняется без защиты и может их перезаписать. Разблокируйте Keychain (security unlock-keychain), чтобы защита вернулась; если после этого стандартный аккаунт перестанет определяться — запустите: claude-acc login default"
+    keychain_restore_failed "Внимание: не удалось вернуть записи Keychain стандартного аккаунта — возможно, в них теперь лежат учётные данные этого логина. Запустите: claude-acc login default"
     remove_usage        "Использование: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Аккаунт '%s' не найден."
     remove_confirm      "Удалить аккаунт '%s'? Он уйдёт в Корзину, это обратимо. [y/N] "
@@ -2468,20 +2470,31 @@ _claude_acc_keychain_warn_unguarded() {
     return 0
 }
 
+# Put the captured entries back, and say so if one of them would not go: the
+# standard account is then holding whatever the auth flow wrote, and finding
+# that out at the next `claude` start is worse than being told now.
 _claude_acc_keychain_restore() {
     (( ${#__claude_acc_keychain_snapshot} )) || return 0
-    local user service entry
+    local user service entry rc ok=1
     user=$(id -un)
     for service in ${(k)__claude_acc_keychain_snapshot}; do
         entry="${__claude_acc_keychain_snapshot[$service]}"
         if [[ "$entry" == present:* ]]; then
+            # `-U`, or the real `security` exits 45 ("The specified item
+            # already exists") and keeps the clobbered value.
             security add-generic-password -U -s "$service" -a "$user" \
-                -w "${entry#present:}" 2>/dev/null
+                -w "${entry#present:}" 2>/dev/null || ok=0
         else
             security delete-generic-password -s "$service" -a "$user" >/dev/null 2>&1
+            rc=$?
+            # 44 is errSecItemNotFound: nothing to delete is the outcome
+            # asked for, not a failure.
+            (( rc == 0 || rc == 44 )) || ok=0
         fi
     done
     __claude_acc_keychain_snapshot=()
+    (( ok )) || _msg keychain_restore_failed
+    return 0
 }
 
 # Adopt an existing Claude config dir as a managed account without re-login.
