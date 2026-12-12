@@ -10,11 +10,23 @@ if ($env:PATH -notlike "*$__claude_acc_bin_dir*") {
 
 function __claude_acc_activate {
     Invoke-Expression (& '__CLAUDE_ACC_BIN__' activate --shell powershell)
+    $global:__claude_acc_activated_dir = $env:CLAUDE_CONFIG_DIR
 }
 
 # Hook on directory change
 $ExecutionContext.SessionState.InvokeCommand.LocationChangedAction = {
     __claude_acc_activate
+}
+
+# Windows has no PATH wrapper for `claude`, so re-derive here: a link or default
+# changed since this shell last activated must reach the next launch. A lookup
+# hook rather than a `claude` function, which would drop `--` from its arguments.
+# A value that differs from what we set was set by hand, and is left alone.
+$ExecutionContext.SessionState.InvokeCommand.PreCommandLookupAction = {
+    param($name)
+    if ($name -in 'claude', 'claude.exe' -and $env:CLAUDE_CONFIG_DIR -ceq $global:__claude_acc_activated_dir) {
+        __claude_acc_activate
+    }
 }
 
 # Activate for current directory on shell startup
