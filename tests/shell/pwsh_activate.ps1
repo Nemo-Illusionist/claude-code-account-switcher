@@ -69,6 +69,40 @@ claude mcp add x -- npx y
 Check 'arguments arrive intact, including --' (Saw) 'C|mcp add x -- npx y'
 Check 'the exit code comes through' $LASTEXITCODE 7
 
+# Windows PowerShell 5.1 has no LocationChangedAction on InvokeCommand —
+# assigning it throws, which in a profile is a wall of red at every shell
+# start — so the integration feature-detects it and falls back to `prompt`.
+# pwsh has the property, so the fallback is driven here by clearing the hook
+# and installing the prompt one, which is what the 5.1 branch does.
+Check 'on a shell that has the hook, the prompt one is not installed' `
+    ([bool]$global:__claude_acc_prompt_hooked) $false
+$ExecutionContext.SessionState.InvokeCommand.LocationChangedAction = $null
+function global:prompt { "custom> " }
+# Through the wiring, not the helper: `__claude_acc_install_prompt_hook`
+# called directly stays green even with the fallback branch deleted.
+__claude_acc_install_cd_hook $false
+Check 'without the hook, the fallback is installed' `
+    ([bool]$global:__claude_acc_prompt_hooked) $true
+Bind 'D'
+$sub = Join-Path $root 'sub'
+New-Item -ItemType Directory -Force $sub | Out-Null
+Set-Location $sub
+Check 'without the cd hook, nothing has happened yet' $env:CLAUDE_CONFIG_DIR 'C'
+$rendered = prompt
+Check 'the prompt re-derives after the directory changed' $env:CLAUDE_CONFIG_DIR 'D'
+Check 'and a customised prompt still renders' $rendered 'custom> '
+# A second load must not capture our own prompt as the previous one.
+__claude_acc_install_prompt_hook
+Bind 'E'
+Set-Location $root
+$null = prompt
+Check 'installing twice does not stack the hook' (prompt) 'custom> '
+Check 'and it still re-derives' $env:CLAUDE_CONFIG_DIR 'E'
+# An unchanged directory costs nothing: no re-derivation between prompts.
+Bind 'F'
+$null = prompt
+Check 'the same directory is not re-derived' $env:CLAUDE_CONFIG_DIR 'E'
+
 Set-Location $PSScriptRoot
 Remove-Item -Recurse -Force $root
 if ($failures) { "$failures check(s) failed"; exit 1 }
