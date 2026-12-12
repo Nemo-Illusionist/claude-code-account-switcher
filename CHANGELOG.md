@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.24.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.23.0...v0.24.0) (2026-12-12)
+
+
+### Features
+
+* rotate a directory between several accounts by remaining quota ([#231](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/231)) ([d05fdbe](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/d05fdbe00eaa37f0ac746c93ffa3f915060b364e))
+
+
+### Bug Fixes
+
+* keep the standard account's credentials out of an auth flow run for another account ([#229](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/229)) ([14efd5e](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/14efd5eb32e6cbaf407043bc5e399511a56752cf))
+
 ## [0.23.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.22.0...v0.23.0) (2026-11-27)
 
 

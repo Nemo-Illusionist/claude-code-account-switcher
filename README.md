@@ -76,7 +76,7 @@ claude-acc link work
 | `claude-acc remove <name>` | Remove account — to the Trash, or `--purge` to delete outright |
 | `claude-acc default [name]` | Show/set default account |
 | `claude-acc reset` | Reset default to `~/.claude/` |
-| `claude-acc link <name>` | Link account to current directory |
+| `claude-acc link [--add] <name>` | Link account to current directory — `--add` keeps the ones already bound, and the directory [rotates between them](docs/accounts.md#several-accounts-in-one-directory) |
 | `claude-acc unlink` | Unlink current directory |
 | `claude-acc links` | Show all directory links |
 | `claude-acc status` | Show active account |

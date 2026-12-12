@@ -161,6 +161,141 @@ claude-acc link work-ml
 
 > Note: `claude-acc add` runs `claude login`, so you'll need to log in again (same account, just a new config directory).
 
+## Several accounts in one directory
+
+One directory can name more than one account. `--add` keeps the accounts
+already bound and adds another:
+
+```bash
+$ cd ~/project
+$ claude-acc link work
+project → account 'work'
+$ claude-acc link work-2 --add
+project + account 'work-2'
+This directory now rotates between work, work-2: each launch takes whichever has the most of its 5-hour rate limit left.
+  Worth knowing: sessions, settings and MCP servers belong to the account they were made under, so `claude --continue` and `--resume` see only the history of the account chosen this time. `claude-acc sessions` lists them across accounts, and `claude-acc session copy <id> --to <account>` brings one over.
+```
+
+Without `--add`, `link` replaces the binding, exactly as it always did. And
+`--add` extends **this** directory's own binding: a subdirectory that only
+inherits a parent's accounts has no binding of its own, so `link --add` there
+starts a new one with that single account rather than adding to the parent's.
+
+`links` shows every account a directory names, and which one a launch would
+take right now — here after a day's work has gone into `work`:
+
+```bash
+$ claude-acc links
+Links:
+  ~/project → work, work-2  (now: work-2)  ← active
+```
+
+### How the account gets chosen
+
+Least used wins — read from the 5-hour rate-limit window, the one that runs
+out in the middle of a working day. The figure is Claude Code's own last
+reading, taken from `cachedUsageUtilization` in that account's config: a
+local JSON parse, no token, no Keychain, no request.
+
+Two rules matter more than the arithmetic:
+
+- **A window whose reset has passed counts as empty**, whatever the recorded
+  figure says. Cached numbers go stale in the direction that hurts most: an
+  account that hit its limit stays recorded at 100% long after the five hours
+  are up. The reset time is also why no age limit is needed — a reading whose
+  reset is still ahead belongs to the window running now.
+- **An account nothing is known about counts as empty too, and loses every
+  tie.** The opposite rule would leave a freshly bound account unused until
+  its owner happened to open `/usage` there, which reads as the binding being
+  ignored. Being optimistic costs a session that starts on an account which
+  turns out to be spent — visible, and recoverable with
+  `claude-acc run <other> …`.
+
+Equal figures go to the account bound first, so the choice is stable rather
+than alternating on every prompt. `claude-acc usage` shows what each account
+has left, and `claude-acc links` which one that makes the current pick.
+
+The choice is made when the shell enters the directory — the same moment the
+account is picked for a single binding — and in a terminal it stands until the
+shell enters it again: a new shell, or a `cd` away and back. (In zsh `cd .` is
+enough, its `chpwd` hook fires on it; the bash integration re-resolves only
+when the working directory actually changes.) So a terminal left open all day
+keeps the account it chose on arrival, even after that account's window runs
+out.
+
+Two launch paths already pick again at launch instead. The VS Code wrapper
+clears `CLAUDE_CONFIG_DIR` and re-runs `activate` every time, because the
+extension host's environment is whatever the login shell resolved for the home
+directory — see [IDE integration](ide.md). And the `claude` wrapper in `PATH`
+re-derives whenever `CLAUDE_CONFIG_DIR` is empty, which is what the standard
+account looks like: in a binding that includes `default`, a launch whose
+arrival choice was `default` resolves again. Making this uniform — the choice
+at launch everywhere — is a separate change.
+
+`claude-acc run <name> …` overrides the choice outright, on every path.
+
+`claude-acc links`, `status` and `whoami` answer with the account the
+directory would choose **now**, read from the files. In a terminal that
+entered the directory earlier that can differ from the account its next
+`claude` will actually use, since the environment was fixed on arrival.
+
+### What rotating costs
+
+Sessions, settings and MCP servers belong to the account they were made
+under — that is the whole point of a separate config dir. So in a rotating
+directory, `claude --continue` and `claude --resume` see only the history of
+the account chosen this time; a conversation started yesterday under `work`
+is not in the list when today's launch lands on `work-2`.
+
+That is what the warning at bind time is about. [`sessions`](sessions.md)
+lists conversations across accounts, and `claude-acc session copy <id> --to
+<account>` brings one over, so a session is recoverable — but it is a step,
+not something the rotation does for you.
+
+If a directory needs one account and no surprises, bind one account. The
+rotation is for the case where the 5-hour limit, not the configuration, is
+what keeps stopping the work.
+
+## Logging in to an account with `run`
+
+`run` forwards everything after the account name to `claude`, so an auth flow
+can be aimed at one account without that account needing anything else —
+`claude-acc run work setup-token` is how you get a long-lived token for
+`work`. It takes the account **by name**, so no directory link is involved.
+
+That makes it a login, and a login needs the same care `add` and `login`
+take. Claude Code writes to the **standard** account's Keychain entries
+during a login even when it was scoped to another `CLAUDE_CONFIG_DIR`, so
+`run` captures those entries first and puts them back afterwards. Without it,
+`claude-acc run <account> setup-token` left `~/.claude` holding the new
+account's token.
+
+Three things are worth knowing about how far that reaches:
+
+- **Put the subcommand first**, right after the account name — that is what
+  `run` looks at. Options may precede a subcommand in Claude Code and some of
+  them take values, so no rule reads further reliably, and a loose match would
+  fire on a prompt that merely mentions the word. `claude-acc run work --debug
+  auth login` therefore runs unprotected.
+- **It guards the commands that log in, not everything that writes a
+  credential.** An ordinary session refreshes an expired token and stores the
+  result too, and `/login` inside a running session is not in any argument
+  list. Guarding those would be worse than not: a bracket around a session
+  that runs for hours would, at its exit, undo a `claude-acc login default`
+  made in another terminal meanwhile.
+- **If the Keychain will not answer** — locked, or the access prompt denied —
+  `run` says so and goes ahead unprotected rather than restoring. A restore
+  that cannot read an entry would delete it, which is the opposite of the
+  point. Unlock the Keychain (`security unlock-keychain`) to get the
+  protection back, and if the standard account stops resolving, `claude-acc
+  login default` puts it right. The same warning appears if the entries could
+  not be put back afterwards.
+
+With `CLAUDE_SECURESTORAGE_CONFIG_DIR` set there is nothing to guard, because
+every account shares one credential entry — see
+[Identities](identity.md) — so the login writes exactly the entry a
+restore would revert. `run` leaves the Keychain alone in that configuration.
+
 ## Importing an existing config dir
 
 Already running multiple accounts the manual way — separate `~/.claude-work` / `~/.claude-personal` directories driven by `CLAUDE_CONFIG_DIR` aliases? `import` adopts one of those into a managed account **without making you log in again**:
