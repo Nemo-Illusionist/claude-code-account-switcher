@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.25.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.24.0...v0.25.0) (2026-12-12)
+
+
+### Features
+
+* show the 5-hour and 7-day rate limits in the status line ([#228](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/228)) ([374367a](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/374367a028851bd250c78999edecab01766873d2))
+
+
+### Bug Fixes
+
+* fill an empty settings.json when installing the status line ([#196](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/196)) ([dddd832](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/dddd832ca998de4b0f2e161dea619d769d5a58d3))
+* load the PowerShell integration on Windows PowerShell 5.1 ([#233](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/233)) ([f2974ac](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/f2974ac8a9c014846b3959889f5384e535f4ae05))
+* name session folders exactly as Claude Code does for long and non-ASCII paths ([#211](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/211)) ([bb75a55](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/bb75a553b9f9b3fb55beb9fab045a5e9cc6313a6))
+* pick up a changed link in PowerShell before launching claude ([#210](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/210)) ([e80bb81](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/e80bb81a9e08efdc02dccff634f78b89490b0c0a))
+* reinstall a different build of the same version instead of skipping it ([#212](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/212)) ([691a1ff](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/691a1ff470cefc3505f06376b963eafa33959330))
+
+
+### Documentation
+
+* say what the import guard's canonicalize fallback relies on ([#195](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/195)) ([b5b64e8](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/b5b64e8f2a68c5bfe755bb09b4010f87276f2f15))
+
 ## [0.24.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.23.0...v0.24.0) (2026-12-12)
 
 
