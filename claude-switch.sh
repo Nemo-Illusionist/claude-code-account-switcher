@@ -88,7 +88,7 @@ _claude_msg_en=(
     login_not_found     "Account '%s' not found."
     login_start         "Logging in to '%s'..."
     login_done          "Done."
-    keychain_guard_unreadable "Warning: could not read the standard account's Keychain entries, so this login runs unprotected and may overwrite them. Unlock the Keychain (security unlock-keychain) to get the protection back; if the standard account stops resolving afterwards, run: claude-acc login default"
+    keychain_guard_unreadable "Warning: could not read the standard account's Keychain entries, so this command runs unprotected and may overwrite them. Unlock the Keychain (security unlock-keychain) to get the protection back; if the standard account stops resolving afterwards, run: claude-acc login default"
     keychain_restore_failed "Warning: could not restore the standard account's Keychain entries, so they may now hold this login's credentials. Run: claude-acc login default"
     remove_usage        "Usage: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Account '%s' not found."
@@ -251,7 +251,7 @@ _claude_msg_ru=(
     login_not_found     "Аккаунт '%s' не найден."
     login_start         "Вхожу в '%s'..."
     login_done          "Готово."
-    keychain_guard_unreadable "Внимание: не удалось прочитать записи Keychain стандартного аккаунта, поэтому этот логин выполняется без защиты и может их перезаписать. Разблокируйте Keychain (security unlock-keychain), чтобы защита вернулась; если после этого стандартный аккаунт перестанет определяться — запустите: claude-acc login default"
+    keychain_guard_unreadable "Внимание: не удалось прочитать записи Keychain стандартного аккаунта, поэтому эта команда выполняется без защиты и может их перезаписать. Разблокируйте Keychain (security unlock-keychain), чтобы защита вернулась; если после этого стандартный аккаунт перестанет определяться — запустите: claude-acc login default"
     keychain_restore_failed "Внимание: не удалось вернуть записи Keychain стандартного аккаунта — возможно, в них теперь лежат учётные данные этого логина. Запустите: claude-acc login default"
     remove_usage        "Использование: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Аккаунт '%s' не найден."
@@ -2427,13 +2427,23 @@ _claude_acc_side_effect_services() {
 # macOS and without `security`, which leaves the restore a no-op too.
 # Set when the snapshot could not be taken, so the caller can say the flow is
 # running unprotected rather than leave the user to discover it.
+#
+# Ctrl-C between the snapshot and the restore leaves the captured blob in
+# the interactive shell's memory until the next snapshot clears it. Not
+# exported, and never restored once stale — every snapshot empties the array
+# first — but worth knowing it is there.
 typeset -g __claude_acc_keychain_unreadable=0
 typeset -gA __claude_acc_keychain_snapshot
 _claude_acc_keychain_snapshot() {
     __claude_acc_keychain_snapshot=()
     __claude_acc_keychain_unreadable=0
     [[ "$(uname -s)" == "Darwin" ]] || return 0
-    command -v security >/dev/null 2>&1 || return 0
+    # On macOS `security` missing is not "nothing to protect" but "cannot
+    # protect", which is what the Rust side reports too.
+    if ! command -v security >/dev/null 2>&1; then
+        __claude_acc_keychain_unreadable=1
+        return 0
+    fi
     # CLAUDE_SECURESTORAGE_CONFIG_DIR points every config dir at a single
     # Keychain item (see _claude_acc_keychain_service), so the entry this
     # login is meant to write *is* the standard account's — restoring it

@@ -56,8 +56,11 @@ fn build_command(args: &[String], acc_dir: Option<&Path>) -> Result<Command, Inv
 ///
 /// The subcommand list is read from `claude --help` / `claude auth --help`
 /// of 2.1.346: `auth` takes `login`, `logout`, `status` and `help`, and
-/// `setup-token` is a top-level command. `login` and `logout` are the ones
-/// this guards; `status` and `help` are left out because bracketing them
+/// `setup-token` is a top-level command. That `setup-token` writes the same
+/// entries as `auth login` is inferred from it being the same auth family —
+/// it was not reproduced, since doing so means completing a real login — and
+/// the guard is cheap enough to cover it either way. `login` and `logout`
+/// are the ones this guards; `status` and `help` are left out because bracketing them
 /// would restore entries for no reason.
 ///
 /// **This covers the commands that log in, not everything that can write a

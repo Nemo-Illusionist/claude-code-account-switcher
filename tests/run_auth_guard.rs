@@ -134,10 +134,16 @@ scoped() {
 }
 case "$1 ${2-}" in
     "setup-token "*|"auth login"|"auth logout")
-        for svc in "$(scoped "$CLAUDE_CONFIG_DIR")" 'Claude Code-credentials' \
-                   "$(scoped "$HOME/.claude")"; do
-            security add-generic-password -U -s "$svc" -a "$(id -un)" -w 'new-account-token'
-        done
+        # One call per service: a service name contains a space, so a
+        # space-separated list would split in the middle of one.
+        write() {
+            security add-generic-password -U -s "$1" -a "$(id -un)" -w 'new-account-token'
+        }
+        write "$(scoped "$CLAUDE_CONFIG_DIR")"
+        write 'Claude Code-credentials'
+        # CC_SKIP_STANDARD leaves the standard account's scoped entry alone,
+        # so the restore has to delete an item that is not there.
+        [ -n "${CC_SKIP_STANDARD:-}" ] || write "$(scoped "$HOME/.claude")"
         exit 7 ;;
 esac
 exit 0
@@ -183,8 +189,19 @@ exit 0
     /// `claude-acc run omnisgm <args>`, with the stubs in front of the real
     /// tools and a scratch HOME. Returns (exit code, stdout+stderr).
     fn run(&self, args: &[&str], extra_env: &[(&str, &str)]) -> (i32, String) {
+        let mut argv = vec!["run", "omnisgm"];
+        argv.extend_from_slice(args);
+        self.invoke(&argv, extra_env)
+    }
+
+    /// Any other subcommand, same environment. Returns stdout+stderr.
+    fn claude_acc(&self, args: &[&str], extra_env: &[(&str, &str)]) -> String {
+        self.invoke(args, extra_env).1
+    }
+
+    fn invoke(&self, args: &[&str], extra_env: &[(&str, &str)]) -> (i32, String) {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_claude-acc"));
-        cmd.arg("run").arg("omnisgm").args(args);
+        cmd.args(args);
         cmd.env("HOME", &self.home);
         cmd.env("CC_STORE", &self.store);
         cmd.env(
@@ -273,6 +290,54 @@ fn a_keychain_that_will_not_answer_is_left_alone_and_said_so() {
     assert!(
         output.contains("could not read the standard account's Keychain"),
         "expected the unguarded warning, got: {output}"
+    );
+}
+
+#[test]
+fn deleting_an_entry_that_is_already_gone_is_not_a_failure() {
+    // `security delete-generic-password` exits 44 when there is nothing to
+    // delete, which is the outcome the restore asked for. Counting it as a
+    // failure would print the restore-failed warning on the ordinary case
+    // where the standard account had no scoped entry to begin with.
+    let w = World::new("nodelete", None);
+
+    let (_, output) = w.run(&["setup-token"], &[("CC_SKIP_STANDARD", "1")]);
+
+    assert_eq!(w.entry(LEGACY), "<absent>");
+    assert!(
+        !output.contains("could not restore"),
+        "a delete of an absent entry is not a failure, got: {output}"
+    );
+}
+
+#[test]
+fn login_reports_a_keychain_that_will_not_answer_too() {
+    // `run` is not the only caller: `add` and `login` take the same guard,
+    // and their warning is wired separately. Driven through `login`, whose
+    // spawn the stub answers like any other.
+    let w = World::new("login", Some(51));
+    w.seed(LEGACY, "standard-token");
+
+    let out = w.claude_acc(&["login", "omnisgm"], &[]);
+
+    assert!(
+        out.contains("could not read the standard account's Keychain"),
+        "expected the unguarded warning from login, got: {out}"
+    );
+}
+
+#[test]
+fn add_reports_a_keychain_that_will_not_answer_too() {
+    // The third caller. `add` creates the directory itself and then runs the
+    // same login, so its warning is wired separately again.
+    let w = World::new("add", Some(51));
+    w.seed(LEGACY, "standard-token");
+
+    let out = w.claude_acc(&["add", "fresh-account"], &[]);
+
+    assert!(
+        out.contains("could not read the standard account's Keychain"),
+        "expected the unguarded warning from add, got: {out}"
     );
 }
 

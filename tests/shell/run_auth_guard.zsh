@@ -109,8 +109,11 @@ case "$1 ${2-}" in
             -a "$(id -un)" -w 'new-account-token'
         security add-generic-password -U -s 'Claude Code-credentials' \
             -a "$(id -un)" -w 'new-account-token'
-        security add-generic-password -U -s "$(scoped_service "$HOME/.claude")" \
-            -a "$(id -un)" -w 'new-account-token'
+        # CC_SKIP_STANDARD leaves the standard account's scoped entry
+        # alone, so the restore has to delete an item that is not there.
+        [ -n "${CC_SKIP_STANDARD:-}" ] || \
+            security add-generic-password -U -s "$(scoped_service "$HOME/.claude")" \
+                -a "$(id -un)" -w 'new-account-token'
         exit 7 ;;
 esac
 exit 0
@@ -267,6 +270,32 @@ seed
 out=$(CC_WRITE_FAIL=1 _claude_acc_run omnisgm setup-token 2>&1)
 check "the failure is reported" "1" \
     "$(print -r -- "$out" | grep -c 'could not restore the standard')"
+
+print -r -- ""
+print -r -- "deleting an entry that is already gone:"
+
+# `security delete-generic-password` exits 44 when there is nothing to
+# delete, which is the outcome the restore asked for. Counting it as a
+# failure would warn on the ordinary case of the standard account having no
+# scoped entry to begin with.
+rm -f "$store"/*(N)
+out=$(CC_SKIP_STANDARD=1 _claude_acc_run omnisgm setup-token 2>&1)
+check "it is not reported as a failure" "0" \
+    "$(print -r -- "$out" | grep -c 'could not restore')"
+
+print -r -- ""
+print -r -- "the other callers of the guard:"
+
+# `add` and `login` take the same guard, and the script had none at all
+# before this change. Driven through `login`, whose spawn the stub answers
+# like any other.
+seed
+out=$(CC_READ_FAIL=51 _claude_acc_login omnisgm 2>&1)
+check "login says it went unprotected too" "1" \
+    "$(print -r -- "$out" | grep -c 'could not read the standard')"
+seed
+_claude_acc_login omnisgm >/dev/null 2>&1
+check "and guards the standard account's entry" "standard-token" "$(entry "$legacy")"
 
 print -r -- ""
 if (( failures )); then

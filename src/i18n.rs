@@ -91,14 +91,14 @@ impl I18n {
             (Msg::LoginStart(ref n), Lang::Ru) => format!("Вхожу в '{}'...", n),
             (Msg::KeychainGuardUnreadable, Lang::En) => {
                 "Warning: could not read the standard account's Keychain entries, so this \
-                 login runs unprotected and may overwrite them. Unlock the Keychain \
+                 command runs unprotected and may overwrite them. Unlock the Keychain \
                  (security unlock-keychain) to get the protection back; if the standard \
                  account stops resolving afterwards, run: claude-acc login default"
                     .to_string()
             }
             (Msg::KeychainGuardUnreadable, Lang::Ru) => {
                 "Внимание: не удалось прочитать записи Keychain стандартного аккаунта, \
-                 поэтому этот логин выполняется без защиты и может их перезаписать. \
+                 поэтому эта команда выполняется без защиты и может их перезаписать. \
                  Разблокируйте Keychain (security unlock-keychain), чтобы защита \
                  вернулась; если после этого стандартный аккаунт перестанет \
                  определяться — запустите: claude-acc login default"
