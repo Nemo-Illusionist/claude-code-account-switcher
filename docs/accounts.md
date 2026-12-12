@@ -161,6 +161,34 @@ claude-acc link work-ml
 
 > Note: `claude-acc add` runs `claude login`, so you'll need to log in again (same account, just a new config directory).
 
+## Running a one-off `claude` command under an account
+
+`run` forwards everything after the account name to `claude`, so any
+subcommand works — not just an interactive session:
+
+```bash
+claude-acc run work setup-token      # a long-lived token for that account
+claude-acc run work mcp list         # that account's MCP servers
+claude-acc run work --version
+```
+
+No directory link is needed: `run` takes the account **by name**, so it works
+from any directory, whatever `links` says about the one you are standing in.
+
+For the authentication flows — `setup-token`, `auth login`, `auth logout` —
+`run` does one extra thing. Claude Code writes to the **standard** account's
+Keychain entries during a login even when it was scoped to another
+`CLAUDE_CONFIG_DIR`, so `run` captures those entries first and puts them back
+afterwards, exactly as `add` and `login` already did. Without it,
+`claude-acc run <account> setup-token` left `~/.claude` holding the new
+account's token.
+
+The subcommand has to come **first**, right after the account name. That is
+what `run` looks at: Claude Code accepts options before a subcommand and some
+of them take values, so no reliable rule reads further, and a loose match
+would fire on a prompt that merely mentions the word. `claude-acc run work
+--bare setup-token` therefore runs unguarded.
+
 ## Importing an existing config dir
 
 Already running multiple accounts the manual way — separate `~/.claude-work` / `~/.claude-personal` directories driven by `CLAUDE_CONFIG_DIR` aliases? `import` adopts one of those into a managed account **without making you log in again**:

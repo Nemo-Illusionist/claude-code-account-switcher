@@ -1339,11 +1339,40 @@ _claude_acc_run() {
         return 1
     fi
 
+    # Forwarding an auth flow to another account must not take the standard
+    # account's credentials with it — see _claude_acc_keychain_snapshot.
+    # `rc`, not `status`: `status` is a read-only alias for `$?` in zsh.
+    local guarded=0 rc=0
+    _claude_acc_run_is_auth_flow "${1-}" "${2-}" && guarded=1
+    (( guarded )) && _claude_acc_keychain_snapshot
+
     (
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
             CLAUDE_CODE_OAUTH_TOKEN AWS_BEARER_TOKEN_BEDROCK
         CLAUDE_CONFIG_DIR="$acc_dir" command claude "$@"
     )
+    rc=$?
+
+    (( guarded )) && _claude_acc_keychain_restore
+    return $rc
+}
+
+# Whether the arguments `run` forwards start one of Claude Code's own
+# authentication flows — the ones that write or delete Keychain entries.
+# `auth` takes login, logout, status and help (`claude auth --help`, 2.1.346);
+# only the first two write, and `setup-token` is a top-level command.
+#
+# Matched against the first argument only, exactly as the Rust
+# `starts_an_auth_flow` is, and for the same reason: options may precede the
+# subcommand, and a scan of the whole list would fire on a prompt that merely
+# mentions the word — whose restore, at the end of a long session, would roll
+# back a default login made meanwhile in another terminal.
+_claude_acc_run_is_auth_flow() {
+    case "${1-}" in
+        setup-token) return 0 ;;
+        auth) [[ "${2-}" == "login" || "${2-}" == "logout" ]] && return 0 ;;
+    esac
+    return 1
 }
 
 # =============================================================
@@ -2360,6 +2389,61 @@ _claude_acc_rekey_keychain() {
     fi
     [[ -z "$blob" ]] && return 1
     security add-generic-password -U -s "$toservice" -a "$user" -w "$blob" 2>/dev/null
+}
+
+# Keychain entries an auth flow can write to whatever CLAUDE_CONFIG_DIR it was
+# scoped to: the bare pre-2.1 service, and the standard ~/.claude account's own
+# scoped entry. Both have been seen holding *different* tokens at once, so some
+# login/refresh path writes one without the other following. Mirrors
+# identity::side_effect_keychain_services in the Rust CLI.
+_claude_acc_side_effect_services() {
+    print -r -- "$CLAUDE_ACC_LEGACY_KEYCHAIN_SERVICE"
+    local scoped
+    scoped=$(_claude_acc_keychain_service "$(_claude_acc_default_token_dir)") || return 0
+    [[ -n "$scoped" && "$scoped" != "$CLAUDE_ACC_LEGACY_KEYCHAIN_SERVICE" ]] &&
+        print -r -- "$scoped"
+    return 0
+}
+
+# Capture those entries before running an auth flow for a *different* account,
+# so the collateral write can be undone. An entry that does not exist is
+# recorded as such and deleted on restore rather than left alone — otherwise
+# the flow's own new entry would survive as the standard account's.
+#
+# Empty counts as absent, matching identity::read_keychain_blob. No-op off
+# macOS and without `security`, which leaves the restore a no-op too.
+typeset -gA __claude_acc_keychain_snapshot
+_claude_acc_keychain_snapshot() {
+    __claude_acc_keychain_snapshot=()
+    [[ "$(uname -s)" == "Darwin" ]] || return 0
+    command -v security >/dev/null 2>&1 || return 0
+    local user service blob
+    user=$(id -un)
+    for service in ${(f)"$(_claude_acc_side_effect_services)"}; do
+        [[ -n "$service" ]] || continue
+        blob=$(security find-generic-password -s "$service" -a "$user" -w 2>/dev/null)
+        if [[ -n "$blob" ]]; then
+            __claude_acc_keychain_snapshot[$service]="present:$blob"
+        else
+            __claude_acc_keychain_snapshot[$service]="absent:"
+        fi
+    done
+}
+
+_claude_acc_keychain_restore() {
+    (( ${#__claude_acc_keychain_snapshot} )) || return 0
+    local user service entry
+    user=$(id -un)
+    for service in ${(k)__claude_acc_keychain_snapshot}; do
+        entry="${__claude_acc_keychain_snapshot[$service]}"
+        if [[ "$entry" == present:* ]]; then
+            security add-generic-password -U -s "$service" -a "$user" \
+                -w "${entry#present:}" 2>/dev/null
+        else
+            security delete-generic-password -s "$service" -a "$user" >/dev/null 2>&1
+        fi
+    done
+    __claude_acc_keychain_snapshot=()
 }
 
 # Adopt an existing Claude config dir as a managed account without re-login.
