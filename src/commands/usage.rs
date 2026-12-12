@@ -87,8 +87,6 @@ fn print_cached_usage(usage: &Usage, i18n: &I18n) {
     }
 }
 
-/// Whether this window's reset moment has already passed, making its
-/// utilization the spend of a window that has ended.
 fn print_window(label: &str, w: &UsageWindow, i18n: &I18n) {
     let pct = w.utilization.clamp(0.0, 100.0);
     let reset = reset_label(w.resets_at.as_deref(), i18n);

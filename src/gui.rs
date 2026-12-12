@@ -581,6 +581,15 @@ pub fn change_default(config: &AppConfig, standard: &Path, name: &str) -> Result
     .map_err(|_| GuiError::StorageWriteFailed)
 }
 
+/// Bind `directory` to `account`, or remove its binding with `None`.
+///
+/// This **replaces** the binding, so saving a directory that rotates between
+/// several accounts leaves it with the one account saved. That mirrors the
+/// CLI's plain `claude-acc link`, and it is what a manager reading only
+/// `Binding::account` would mean by saving; the full list is in
+/// `Binding::accounts`, and `claude-acc link <name> --add` is how a rotation
+/// is extended. A manager that wants to keep one needs to send every name
+/// it was given, which this signature cannot express yet.
 pub fn change_binding(
     config: &AppConfig,
     standard: &Path,

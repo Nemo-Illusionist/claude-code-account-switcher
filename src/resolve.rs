@@ -11,9 +11,13 @@ use std::path::Path;
 /// usable reading: the account has never had one, or the one on disk belongs
 /// to a different identity than the account is signed in as, which
 /// `identity::cached_usage` refuses rather than reports.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Remaining {
-    Known(f64),
+    /// Percent of the window spent, rounded to a whole number. Rounded
+    /// because `claude-switch.sh` can only compare what `jq` gives it, and
+    /// it rounds; the two have to reach the same account from the same files
+    /// or the zsh and the Rust integration would pick differently.
+    Known(u32),
     Unknown,
 }
 
@@ -44,14 +48,9 @@ pub fn pick(candidates: &[(String, Remaining)]) -> Option<String> {
     candidates
         .iter()
         .enumerate()
-        .min_by(|(i, (_, a)), (j, (_, b))| {
-            let key = |r: &Remaining| match r {
-                Remaining::Known(used) => (used.clamp(0.0, 100.0), 0u8),
-                Remaining::Unknown => (0.0, 1u8),
-            };
-            let (ua, ra) = key(a);
-            let (ub, rb) = key(b);
-            ua.total_cmp(&ub).then(ra.cmp(&rb)).then(i.cmp(j))
+        .min_by_key(|(i, (_, r))| match r {
+            Remaining::Known(used) => ((*used).min(100), 0u8, *i),
+            Remaining::Unknown => (0, 1u8, *i),
         })
         .map(|(_, (name, _))| name.clone())
 }
@@ -73,9 +72,19 @@ fn remaining(config: &AppConfig, name: &str) -> Remaining {
         return Remaining::Unknown;
     };
     if identity::window_has_reset(&window) {
-        return Remaining::Known(0.0);
+        return Remaining::Known(0);
     }
-    Remaining::Known(window.utilization)
+    // A reset time that will not parse leaves the figure undatable, and an
+    // undatable figure is not a reading: `claude-switch.sh` cannot date it
+    // either, because `jq`'s strptime fails the whole cache entry.
+    if window
+        .resets_at
+        .as_deref()
+        .is_some_and(|r| identity::iso_to_epoch(r).is_none())
+    {
+        return Remaining::Unknown;
+    }
+    Remaining::Known(window.utilization.clamp(0.0, 100.0).round() as u32)
 }
 
 /// The account a launch in a directory bound to `dir` exactly would use —
@@ -96,9 +105,22 @@ fn choose(config: &AppConfig, accounts: &[String]) -> Option<String> {
     if accounts.len() < 2 {
         return accounts.first().cloned();
     }
-    let candidates: Vec<(String, Remaining)> = accounts
+    // An account whose directory is gone — deleted by hand — would otherwise
+    // win every time: nothing is known about it, and unknown counts as free.
+    // If none of them exist, fall through on the names as written rather
+    // than reporting no binding at all.
+    let present: Vec<&String> = accounts
         .iter()
-        .map(|name| (name.clone(), remaining(config, name)))
+        .filter(|name| *name == "default" || config.account_exists(name))
+        .collect();
+    let considered: Vec<&String> = if present.is_empty() {
+        accounts.iter().collect()
+    } else {
+        present
+    };
+    let candidates: Vec<(String, Remaining)> = considered
+        .iter()
+        .map(|name| ((*name).clone(), remaining(config, name)))
         .collect();
     pick(&candidates).or_else(|| accounts.first().cloned())
 }
@@ -143,7 +165,7 @@ pub fn find_linked_dir(config: &AppConfig, dir: &Path) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn known(name: &str, used: f64) -> (String, Remaining) {
+    fn known(name: &str, used: u32) -> (String, Remaining) {
         (name.to_string(), Remaining::Known(used))
     }
     fn unknown(name: &str) -> (String, Remaining) {
@@ -153,11 +175,11 @@ mod tests {
     #[test]
     fn the_account_with_the_most_left_is_taken() {
         assert_eq!(
-            pick(&[known("work", 80.0), known("work-2", 12.5)]),
+            pick(&[known("work", 80), known("work-2", 13)]),
             Some("work-2".to_string())
         );
         assert_eq!(
-            pick(&[known("work", 12.5), known("work-2", 80.0)]),
+            pick(&[known("work", 13), known("work-2", 80)]),
             Some("work".to_string())
         );
     }
@@ -168,7 +190,7 @@ mod tests {
         // rule would leave a freshly added account unused until its owner
         // opened `/usage` there, which reads as the binding being ignored.
         assert_eq!(
-            pick(&[known("work", 50.0), unknown("work-2")]),
+            pick(&[known("work", 50), unknown("work-2")]),
             Some("work-2".to_string())
         );
     }
@@ -178,11 +200,11 @@ mod tests {
         // Both count as empty, so this is the tie rule: a figure beats no
         // figure, whatever the order they are bound in.
         assert_eq!(
-            pick(&[unknown("work"), known("work-2", 0.0)]),
+            pick(&[unknown("work"), known("work-2", 0)]),
             Some("work-2".to_string())
         );
         assert_eq!(
-            pick(&[known("work", 0.0), unknown("work-2")]),
+            pick(&[known("work", 0), unknown("work-2")]),
             Some("work".to_string())
         );
     }
@@ -192,11 +214,11 @@ mod tests {
         // Stability is the point: the same inputs must give the same answer,
         // or every prompt would resolve somewhere else.
         assert_eq!(
-            pick(&[known("work", 40.0), known("work-2", 40.0)]),
+            pick(&[known("work", 40), known("work-2", 40)]),
             Some("work".to_string())
         );
         assert_eq!(
-            pick(&[known("work-2", 40.0), known("work", 40.0)]),
+            pick(&[known("work-2", 40), known("work", 40)]),
             Some("work-2".to_string())
         );
         assert_eq!(pick(&[unknown("a"), unknown("b")]), Some("a".to_string()));
@@ -207,7 +229,7 @@ mod tests {
         // The API has returned over 100 before now; clamping keeps it from
         // sorting as something other than "spent".
         assert_eq!(
-            pick(&[known("work", 140.0), known("work-2", 99.0)]),
+            pick(&[known("work", 140), known("work-2", 99)]),
             Some("work-2".to_string())
         );
     }
@@ -219,6 +241,6 @@ mod tests {
 
     #[test]
     fn one_account_is_itself() {
-        assert_eq!(pick(&[known("work", 99.0)]), Some("work".to_string()));
+        assert_eq!(pick(&[known("work", 99)]), Some("work".to_string()));
     }
 }

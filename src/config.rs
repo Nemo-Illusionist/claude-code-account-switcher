@@ -627,7 +627,7 @@ mod tests {
         let c = temp_config("multi");
         fs::write(
             c.links_path(),
-            "/p/one=work\n/p/two=work,work-2, personal \n",
+            "/p/one=work\n/p/two=work,work-2,\t  personal  \n",
         )
         .unwrap();
         assert_eq!(
@@ -713,9 +713,10 @@ mod tests {
 
     #[test]
     fn removing_an_account_leaves_the_others_bound() {
-        // Regression shape: the old retain dropped the whole line if the
-        // account appeared in it, which would unbind a directory from the
-        // accounts it still has.
+        // The old `retain(|(_, a)| a != account)` compared the whole value,
+        // so once a line could hold several names it matched none of them:
+        // a removed account stayed bound and a launch there resolved to a
+        // directory that no longer exists.
         let c = temp_config("multi-remove");
         c.set_link_accounts(
             "/p",

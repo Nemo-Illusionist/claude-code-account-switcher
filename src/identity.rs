@@ -1006,8 +1006,6 @@ fn parse_window(v: Option<&serde_json::Value>) -> Option<UsageWindow> {
     })
 }
 
-/// Seconds from now until `resets_at`. Returns `None` if the timestamp can't be
-/// parsed; a value `<= 0` means the window has already reset.
 /// Whether a window's scheduled reset has already passed, so its recorded
 /// utilization describes a window that is over.
 ///
@@ -1023,6 +1021,8 @@ pub fn window_has_reset(w: &UsageWindow) -> bool {
         .is_some_and(|secs| secs <= 0)
 }
 
+/// Seconds from now until `resets_at`. Returns `None` if the timestamp can't be
+/// parsed; a value `<= 0` means the window has already reset.
 pub fn seconds_until(resets_at: &str) -> Option<i64> {
     let target = iso_to_epoch(resets_at)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;

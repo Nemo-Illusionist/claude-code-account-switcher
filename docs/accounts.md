@@ -176,7 +176,10 @@ This directory now rotates between work, work-2: each launch takes whichever has
   Worth knowing: sessions, settings and MCP servers belong to the account they were made under, so `claude --continue` and `--resume` see only the history of the account chosen this time. `claude-acc sessions` lists them across accounts, and `claude-acc session copy <id> --to <account>` brings one over.
 ```
 
-Without `--add`, `link` replaces the binding, exactly as it always did.
+Without `--add`, `link` replaces the binding, exactly as it always did. And
+`--add` extends **this** directory's own binding: a subdirectory that only
+inherits a parent's accounts has no binding of its own, so `link --add` there
+starts a new one with that single account rather than adding to the parent's.
 
 `links` shows every account a directory names, and which one a launch would
 take right now:
@@ -213,10 +216,12 @@ than alternating on every prompt. `claude-acc usage` shows what each account
 has left, and `claude-acc links` which one that makes the current pick.
 
 The choice is made when the shell enters the directory — the same moment the
-account is picked for a single binding — and it stands until the next `cd`
-into it or the next shell. So a shell left open all day keeps the account it
-chose on arrival, even after that account's window runs out; `cd .` picks
-again, and `claude-acc run <name> …` overrides the choice outright.
+account is picked for a single binding — and it stands until the shell enters
+it again: a new shell, or a `cd` away and back. (In zsh `cd .` is enough —
+its `chpwd` hook fires on it; the bash integration re-resolves only when the
+working directory actually changes.) So a shell left open all day keeps the
+account it chose on arrival, even after that account's window runs out. `claude-acc run <name> …` overrides the choice
+outright.
 
 ### What rotating costs
 

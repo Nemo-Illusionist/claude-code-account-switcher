@@ -76,7 +76,7 @@ impl Scratch {
     /// `cachedUsageUtilization` stamped with the account it belongs to.
     /// `resets_at` is what decides whether the figure still describes the
     /// window running now.
-    fn seed_usage(&self, name: &str, used: u32, resets_at: &str) {
+    fn seed_usage(&self, name: &str, used: &str, resets_at: &str) {
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -178,28 +178,28 @@ fn the_listing_names_both_accounts_and_the_one_chosen_now() {
     s.acc(&["link", "work"]);
     s.acc(&["link", "work-2", "--add"]);
 
-    s.seed_usage("work", 80, FUTURE);
-    s.seed_usage("work-2", 10, FUTURE);
+    s.seed_usage("work", "80", FUTURE);
+    s.seed_usage("work-2", "10", FUTURE);
     let out = s.acc(&["links"]);
     assert!(out.contains("work, work-2"), "{out}");
     assert!(out.contains("(now: work-2)"), "{out}");
 
     // A window whose reset has passed is spent, however high the figure: the
     // account recorded at 100% is the one that is free again.
-    s.seed_usage("work", 100, PAST);
-    s.seed_usage("work-2", 60, FUTURE);
+    s.seed_usage("work", "100", PAST);
+    s.seed_usage("work-2", "60", FUTURE);
     let out = s.acc(&["links"]);
     assert!(out.contains("(now: work)"), "{out}");
 
     // Nothing known about an account counts as free, so it gets used rather
     // than waiting for its owner to open /usage there.
-    s.seed_usage("work", 50, FUTURE);
+    s.seed_usage("work", "50", FUTURE);
     s.forget_usage("work-2");
     let out = s.acc(&["links"]);
     assert!(out.contains("(now: work-2)"), "{out}");
 
     // But a figure beats no figure on a tie.
-    s.seed_usage("work", 0, FUTURE);
+    s.seed_usage("work", "0", FUTURE);
     let out = s.acc(&["links"]);
     assert!(out.contains("(now: work)"), "{out}");
 }
@@ -208,10 +208,38 @@ fn the_listing_names_both_accounts_and_the_one_chosen_now() {
 fn one_account_is_listed_without_a_choice_to_explain() {
     let s = Scratch::new("single");
     s.acc(&["link", "work"]);
-    s.seed_usage("work", 90, FUTURE);
+    s.seed_usage("work", "90", FUTURE);
     let out = s.acc(&["links"]);
     assert!(out.contains("→ work"), "{out}");
     assert!(!out.contains("(now:"), "nothing to choose between: {out}");
+}
+
+#[test]
+fn a_fraction_of_a_percent_does_not_split_the_two_implementations() {
+    // The zsh script can only compare what `jq` hands it, and `jq` rounds.
+    // So the Rust side rounds too: 41.4 and 40.6 are a tie in both, and a
+    // tie goes to the account bound first. Without this they would pick
+    // different accounts from the same files.
+    let s = Scratch::new("round");
+    s.bind("work,work-2");
+    s.seed_usage("work", "41.4", FUTURE);
+    s.seed_usage("work-2", "40.6", FUTURE);
+    assert_eq!(s.acc(&["whoami"]).trim(), "work");
+    // Far enough apart to round differently, and the figure decides again.
+    s.seed_usage("work-2", "39.4", FUTURE);
+    assert_eq!(s.acc(&["whoami"]).trim(), "work-2");
+}
+
+#[test]
+fn an_account_whose_directory_is_gone_is_not_chosen() {
+    // Nothing is known about a deleted account, and unknown counts as free,
+    // so without a check it would win every time and then resolve to
+    // nothing at launch.
+    let s = Scratch::new("gone");
+    s.bind("work,work-2");
+    s.seed_usage("work", "70", FUTURE);
+    fs::remove_dir_all(s.home.join(".claude-switch/accounts/work-2")).unwrap();
+    assert_eq!(s.acc(&["whoami"]).trim(), "work");
 }
 
 #[test]
@@ -220,24 +248,25 @@ fn status_and_whoami_name_the_account_a_launch_would_take() {
     // one account while a launch there picks another.
     let s = Scratch::new("status");
     s.bind("work,work-2");
-    s.seed_usage("work", 80, FUTURE);
-    s.seed_usage("work-2", 10, FUTURE);
+    s.seed_usage("work", "80", FUTURE);
+    s.seed_usage("work-2", "10", FUTURE);
     let status = s.acc(&["status"]);
     assert!(status.contains("work-2"), "{status}");
     assert_eq!(s.acc(&["whoami"]).trim(), "work-2");
 
-    s.seed_usage("work", 10, FUTURE);
-    s.seed_usage("work-2", 80, FUTURE);
+    s.seed_usage("work", "10", FUTURE);
+    s.seed_usage("work-2", "80", FUTURE);
     assert_eq!(s.acc(&["whoami"]).trim(), "work");
 }
 
 #[test]
 fn removing_one_account_leaves_the_directory_bound_to_the_others() {
     let s = Scratch::new("remove");
-    // Regression: links for a removed account were dropped by whole line,
-    // which unbound the directory from the accounts it still had. Written
-    // straight to the file, so the check fails on a build where `--add`
-    // does not exist rather than passing on a one-account binding.
+    // The old removal compared the whole value of the line, so once a line
+    // could hold several names it matched none of them and the removed
+    // account stayed bound. Written straight to the file, so the check fails
+    // on a build without `--add` rather than passing on a one-account
+    // binding.
     s.bind("work,work-2");
     s.acc(&["remove", "work-2", "--force", "--purge"]);
     assert_eq!(s.project_line(), "work");

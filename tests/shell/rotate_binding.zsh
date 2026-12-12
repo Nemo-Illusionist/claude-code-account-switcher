@@ -167,13 +167,15 @@ check "and follows the quota, not the order" "work" "$(_claude_acc_whoami 2>&1)"
 print -r -- ""
 print -r -- "removing one of several:"
 
-# Regression: links for a removed account were dropped with
-# `sed "/=$name$/d"`, which deleted the whole line — unbinding the directory
-# from the accounts it still has.
-_claude_links_forget_account work-2
+# Through the command, not the helper: a check that calls
+# `_claude_links_forget_account` directly stays green if `_claude_acc_remove`
+# is wired back to the old `sed "/=$name$/d"`, which matches only a line
+# whose single account is this one and so left the removed name bound.
+mkdir -p "$CLAUDE_SWITCH_ACCOUNTS_DIR/work-2"
+_claude_acc_remove --force --purge work-2 >/dev/null 2>&1
 check "the others stay bound" "$project=work" \
     "$(grep "^$project=" "$CLAUDE_SWITCH_LINKS")"
-_claude_links_forget_account work
+_claude_acc_remove --force --purge work >/dev/null 2>&1
 check "and a directory left with none loses its line" "" \
     "$(grep "^$project=" "$CLAUDE_SWITCH_LINKS")"
 
@@ -186,6 +188,12 @@ print -r -- "a hand-written file:"
 print -r -- "$project=work,,a b,work-2," > "$CLAUDE_SWITCH_LINKS"
 check "unusable names are dropped, not split" "work
 work-2" "$(_claude_dir_accounts "$project")"
+# Whitespace around a name is whitespace, not part of it: trimming only one
+# space per side dropped the second account here while the Rust side kept it.
+print -r -- "$project=work,  work-2  " > "$CLAUDE_SWITCH_LINKS"
+check "whitespace around a name is trimmed" "work
+work-2" "$(_claude_dir_accounts "$project")"
+
 print -r -- "$project=a b" > "$CLAUDE_SWITCH_LINKS"
 check "a line with no usable name is no binding" "1" \
     "$(_claude_dir_accounts "$project" >/dev/null 2>&1; print -r -- $?)"

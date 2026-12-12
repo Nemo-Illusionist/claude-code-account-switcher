@@ -90,6 +90,7 @@ _claude_msg_en=(
     login_done          "Done."
     link_already_added  "Already bound to '%s'; nothing to add."
     link_added          "%s + account '%s'"
+    link_write_failed   "Could not write the links file."
     links_chosen        "(now: %s)"
     link_rotation_warning "This directory now rotates between %s: each launch takes whichever has the most of its 5-hour rate limit left.
   Worth knowing: sessions, settings and MCP servers belong to the account they were made under, so \`claude --continue\` and \`--resume\` see only the history of the account chosen this time. \`claude-acc sessions\` lists them across accounts, and \`claude-acc session copy <id> --to <account>\` brings one over."
@@ -258,6 +259,7 @@ _claude_msg_ru=(
     login_done          "Готово."
     link_already_added  "Уже привязана к '%s' — добавлять нечего."
     link_added          "%s + аккаунт '%s'"
+    link_write_failed   "Не удалось записать файл привязок."
     links_chosen        "(сейчас: %s)"
     link_rotation_warning "Эта директория теперь чередует %s: каждый запуск берёт тот аккаунт, у которого больше осталось от 5-часового лимита.
   Что стоит знать: сессии, настройки и MCP-серверы принадлежат тому аккаунту, под которым были созданы, поэтому \`claude --continue\` и \`--resume\` видят историю только выбранного в этот раз аккаунта. \`claude-acc sessions\` показывает их по всем аккаунтам, а \`claude-acc session copy <id> --to <аккаунт>\` переносит нужную."
@@ -659,8 +661,10 @@ _claude_links_add() {
     local -a names
     names=("${(@f)$(_claude_dir_accounts "$dir")}")
     [[ -z "${names[1]-}" ]] && names=()
+    # 2 means "already there", 1 means the write failed — reporting a failed
+    # mktemp as "nothing to add" would claim the binding was already right.
     if (( ${names[(Ie)$name]} )); then
-        return 1
+        return 2
     fi
     names+=("$name")
     _claude_links_remove_dir "$dir" &&
@@ -684,7 +688,7 @@ _claude_links_forget_account() {
         fi
         names=()
         for rest in ${(s:,:)raw}; do
-            rest="${rest## }"; rest="${rest%% }"
+            rest=$(_claude_acc_trim "$rest")
             [[ -z "$rest" || "$rest" == "$name" ]] && continue
             names+=("$rest")
         done
@@ -696,6 +700,16 @@ _claude_links_forget_account() {
 # --- Read configured default account ---
 _claude_default_account() {
     grep '^default=' "$CLAUDE_SWITCH_CONFIG" 2>/dev/null | cut -d= -f2
+}
+
+# Strip leading and trailing whitespace. `${v## }` removes a single space,
+# which left `dir=work,  work-2` dropping work-2 as an invalid name while the
+# Rust side kept it.
+_claude_acc_trim() {
+    local v="$1"
+    v="${v#"${v%%[![:space:]]*}"}"
+    v="${v%"${v##*[![:space:]]}"}"
+    print -r -- "$v"
 }
 
 # --- Look up the accounts bound to a directory (exact match) ---
@@ -714,7 +728,7 @@ _claude_dir_accounts() {
             raw="${line#*=}"
             names=()
             for name in ${(s:,:)raw}; do
-                name="${name## }"; name="${name%% }"
+                name=$(_claude_acc_trim "$name")
                 [[ -z "$name" ]] && continue
                 [[ "$name" == "default" ]] || _claude_acc_name_ok "$name" || continue
                 (( ${names[(Ie)$name]} )) && continue
@@ -769,8 +783,16 @@ _claude_acc_pick_account() {
         return 0
     fi
     local name info used known rank
-    local best="" best_used=1000 best_rank=2
+    local -a considered
+    # An account whose directory was deleted by hand would otherwise win
+    # every time: nothing is known about it, and unknown counts as free.
     for name in "$@"; do
+        [[ "$name" == "default" || -d "$CLAUDE_SWITCH_ACCOUNTS_DIR/$name" ]] &&
+            considered+=("$name")
+    done
+    (( ${#considered} )) || considered=("$@")
+    local best="" best_used=1000 best_rank=2
+    for name in "${considered[@]}"; do
         info=$(_claude_acc_account_used "$name")
         used="${info%% *}"
         known="${info##* }"
@@ -821,7 +843,11 @@ _claude_find_linked_dir() {
     local dir="${1:-$PWD}"
 
     while [[ "$dir" != "/" && -n "$dir" ]]; do
-        if _claude_links_has_dir "$dir"; then
+        # Not `_claude_links_has_dir`: that matches the line by prefix, so a
+        # hand-written `dir=a b` would report the directory as linked and
+        # then resolve to the default account. `resolve::find_linked_dir`
+        # requires a usable name, and so does this.
+        if _claude_dir_accounts "$dir" >/dev/null 2>&1; then
             echo "$dir"
             return 0
         fi
@@ -1198,9 +1224,14 @@ _claude_acc_link() {
     local dir="$PWD"
 
     if (( add )); then
-        if ! _claude_config_locked _claude_links_add "$dir" "$name"; then
+        _claude_config_locked _claude_links_add "$dir" "$name"
+        local add_rc=$?
+        if (( add_rc == 2 )); then
             _msg link_already_added "$name"
             return 0
+        elif (( add_rc != 0 )); then
+            _msg link_write_failed
+            return 1
         fi
     else
         _claude_config_locked _claude_links_set "$dir" "$name"
