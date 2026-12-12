@@ -119,6 +119,7 @@ _claude_acc_completion() {
             add) flags=('--seed:Seed the new account from ~/.claude/' '-s:Seed the new account from ~/.claude/') ;;
             remove) flags=('--force:Skip confirmation' '-f:Skip confirmation' '--purge:Delete outright instead of moving to the Trash') ;;
             lock) flags=('--force:Re-pin to the identity signed in now' '-f:Re-pin to the identity signed in now') ;;
+            link) flags=('--add:Add to the accounts already bound, instead of replacing them') ;;
             import) flags=('--move:Move the directory instead of copying it') ;;
             statusline) flags=('--install:Write the statusLine config into settings.json') ;;
             sessions) flags=('--all:Every project, not just this directory') ;;
