@@ -17,7 +17,7 @@ pub fn run(config: &AppConfig) {
 
     // 1. Linked directory wins.
     if let Some(ld) = resolve::find_linked_dir(config, &cwd)
-        && let Ok(Some(acc)) = config.get_link(&ld)
+        && let Some(acc) = resolve::account_for_linked_dir(config, &ld)
     {
         if acc == "default" {
             println!("{}", standard_label(config));

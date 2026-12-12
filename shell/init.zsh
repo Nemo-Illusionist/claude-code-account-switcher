@@ -28,7 +28,22 @@ _claude_acc_accounts() {
     accounts=(${(f)"$('__CLAUDE_ACC_BIN__' completions accounts)"})
     # `default` is not a managed account directory but every command that
     # takes an account name accepts it as "the standard ~/.claude one".
-    [[ -n "$1" ]] && accounts=('default' $accounts)
+    #
+    # `${1-}`, not `$1`: the callers that want only managed accounts — the
+    # `remove` and `clone-settings` branches — pass nothing at all, and a
+    # bare `$1` is an error under `setopt nounset`.
+    #
+    # Defensive, not a fix: a real completion never runs under `nounset`.
+    # `_main_complete` evals `_comp_setup`, which does `setopt
+    # localoptions … ${_comp_options[@]}`, and `_comp_options` contains
+    # `unset` — the inverse of `nounset` (zsh 5.9,
+    # `/usr/share/zsh/5.9/functions/compinit`, checked rather than
+    # recalled: inside that scope `[[ -o nounset ]]` is off and a bare `$1`
+    # survives). So this only bites a caller that invokes the function
+    # directly, which is what `tests/shell/completion_nounset.zsh` does.
+    # The bash side had the same shape of bug for real — bash does not
+    # relax `set -u` for completions.
+    [[ -n "${1-}" ]] && accounts=('default' $accounts)
     _describe 'account' accounts
 }
 
@@ -64,7 +79,8 @@ _claude_acc_completion() {
         'run:Run claude under a specific account'
         'doctor:Audit each account OAuth identity'
         'whoami:Print active account email'
-        'clone-settings:Copy ~/.claude/ config into account'
+        'chrome:Show or set Claude in Chrome per account'
+        'clone-settings:Copy another account'\''s config into account'
         'import:Import an existing Claude config dir (no re-login)'
     )
 
@@ -103,12 +119,15 @@ _claude_acc_completion() {
             add) flags=('--seed:Seed the new account from ~/.claude/' '-s:Seed the new account from ~/.claude/') ;;
             remove) flags=('--force:Skip confirmation' '-f:Skip confirmation' '--purge:Delete outright instead of moving to the Trash') ;;
             lock) flags=('--force:Re-pin to the identity signed in now' '-f:Re-pin to the identity signed in now') ;;
+            link) flags=('--add:Add to the accounts already bound, instead of replacing them') ;;
             import) flags=('--move:Move the directory instead of copying it') ;;
             statusline) flags=('--install:Write the statusLine config into settings.json') ;;
             sessions) flags=('--all:Every project, not just this directory') ;;
             doctor) flags=('--json:Output as JSON') ;;
+            chrome) flags=('--on:Turn Claude in Chrome on' '--off:Turn Claude in Chrome off') ;;
             update) flags=('--check:Only check, do not download' '--version:Install a specific version') ;;
             session) flags=('--to:Destination account' '--from:Source account' '--force:Skip confirmation' '-f:Skip confirmation') ;;
+            clone-settings) flags=('--from:Account to copy from, or default for ~/.claude/') ;;
             vscode) flags=('--force:Replace a wrapper set to something else' '-f:Replace a wrapper set to something else') ;;
             desktop) flags=('--seed:Seed MCP config from the app profile' '-s:Seed MCP config from the app profile' '--from:Copy the config from this profile' '--force:Skip confirmation / replace / sign-in check' '-f:Skip confirmation / replace') ;;
         esac
@@ -120,6 +139,9 @@ _claude_acc_completion() {
         case "$cmd" in
             remove|clone-settings)
                 _claude_acc_accounts
+                ;;
+            chrome)
+                _claude_acc_accounts with-default
                 ;;
             default|link|login|run|lock)
                 _claude_acc_accounts with-default

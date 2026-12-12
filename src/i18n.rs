@@ -89,6 +89,32 @@ impl I18n {
             (Msg::LoginNotFound(ref n), Lang::Ru) => format!("Аккаунт '{}' не найден.", n),
             (Msg::LoginStart(ref n), Lang::En) => format!("Logging in to '{}'...", n),
             (Msg::LoginStart(ref n), Lang::Ru) => format!("Вхожу в '{}'...", n),
+            (Msg::KeychainGuardUnreadable, Lang::En) => {
+                "Warning: could not read the standard account's Keychain entries, so this \
+                 command runs unprotected and may overwrite them. Unlock the Keychain \
+                 (security unlock-keychain) to get the protection back; if the standard \
+                 account stops resolving afterwards, run: claude-acc login default"
+                    .to_string()
+            }
+            (Msg::KeychainGuardUnreadable, Lang::Ru) => {
+                "Внимание: не удалось прочитать записи Keychain стандартного аккаунта, \
+                 поэтому эта команда выполняется без защиты и может их перезаписать. \
+                 Разблокируйте Keychain (security unlock-keychain), чтобы защита \
+                 вернулась; если после этого стандартный аккаунт перестанет \
+                 определяться — запустите: claude-acc login default"
+                    .to_string()
+            }
+            (Msg::KeychainRestoreFailed, Lang::En) => {
+                "Warning: could not restore the standard account's Keychain entries, so \
+                 they may now hold this login's credentials. Run: claude-acc login default"
+                    .to_string()
+            }
+            (Msg::KeychainRestoreFailed, Lang::Ru) => {
+                "Внимание: не удалось вернуть записи Keychain стандартного аккаунта — \
+                 возможно, в них теперь лежат учётные данные этого логина. Запустите: \
+                 claude-acc login default"
+                    .to_string()
+            }
             (Msg::ClaudeNotFound, Lang::En) => s(
                 "Couldn't find `claude` on PATH. Install Claude Code, or open \
                  a new shell if you just did.",
@@ -184,6 +210,37 @@ impl I18n {
             (Msg::LinkDone(ref dir, ref n), Lang::Ru) => format!("{} → аккаунт '{}'", dir, n),
             (Msg::LinkDoneDefault(ref dir), Lang::En) => format!("{} → ~/.claude/ (default)", dir),
             (Msg::LinkDoneDefault(ref dir), Lang::Ru) => format!("{} → ~/.claude/ (default)", dir),
+            (Msg::LinkRotationWarning(ref names), Lang::En) => format!(
+                "This directory now rotates between {}: each launch takes whichever has \
+                 the most of its 5-hour rate limit left.\n  Worth knowing: sessions, \
+                 settings and MCP servers belong to the account they were made under, so \
+                 `claude --continue` and `--resume` see only the history of the account \
+                 chosen this time. `claude-acc sessions` lists them across accounts, and \
+                 `claude-acc session copy <id> --to <account>` brings one over.",
+                names
+            ),
+            (Msg::LinkRotationWarning(ref names), Lang::Ru) => format!(
+                "Эта директория теперь чередует {}: каждый запуск берёт тот аккаунт, у \
+                 которого больше осталось от 5-часового лимита.\n  Что стоит знать: \
+                 сессии, настройки и MCP-серверы принадлежат тому аккаунту, под которым \
+                 были созданы, поэтому `claude --continue` и `--resume` видят историю \
+                 только выбранного в этот раз аккаунта. `claude-acc sessions` показывает \
+                 их по всем аккаунтам, а `claude-acc session copy <id> --to <аккаунт>` \
+                 переносит нужную.",
+                names
+            ),
+            (Msg::LinkAlreadyAdded(ref n), Lang::En) => {
+                format!("Already bound to '{}'; nothing to add.", n)
+            }
+            (Msg::LinkAlreadyAdded(ref n), Lang::Ru) => {
+                format!("Уже привязана к '{}' — добавлять нечего.", n)
+            }
+            (Msg::LinkAdded(ref dir, ref n), Lang::En) => {
+                format!("{} + account '{}'", dir, n)
+            }
+            (Msg::LinkAdded(ref dir, ref n), Lang::Ru) => {
+                format!("{} + аккаунт '{}'", dir, n)
+            }
 
             // unlink
             (Msg::UnlinkNone, Lang::En) => s("No link for the current directory."),
@@ -217,6 +274,8 @@ impl I18n {
             (Msg::LinksHeader, Lang::Ru) => s("Привязки:"),
             (Msg::LinksActive, Lang::En) => s("← active"),
             (Msg::LinksActive, Lang::Ru) => s("← активна"),
+            (Msg::LinksChosen(ref n), Lang::En) => format!("(now: {})", n),
+            (Msg::LinksChosen(ref n), Lang::Ru) => format!("(сейчас: {})", n),
 
             // reserved
             (Msg::ReservedName(ref n), Lang::En) => format!("'{}' is a reserved name.", n),
@@ -269,8 +328,26 @@ impl I18n {
             // seed / clone-settings
             (Msg::SeedCopied(ref s), Lang::En) => format!("  copied: {}", s),
             (Msg::SeedCopied(ref s), Lang::Ru) => format!("  скопировано: {}", s),
-            (Msg::SeedNothingToCopy, Lang::En) => s("  nothing to copy from ~/.claude/"),
-            (Msg::SeedNothingToCopy, Lang::Ru) => s("  нечего копировать из ~/.claude/"),
+            (Msg::CloneSettingsNoHome, Lang::En) => s(
+                "clone-settings: cannot determine the home directory, so there is no ~/.claude/ to copy from",
+            ),
+            (Msg::CloneSettingsNoHome, Lang::Ru) => s(
+                "clone-settings: не удалось определить домашний каталог, поэтому копировать из ~/.claude/ нечего",
+            ),
+            (Msg::CloneSettingsSameAccount(ref name), Lang::En) => format!(
+                "clone-settings: --from {} is the account being seeded. Name the account to copy from.",
+                name
+            ),
+            (Msg::CloneSettingsSameAccount(ref name), Lang::Ru) => format!(
+                "clone-settings: --from {} — это и есть аккаунт, который заполняем. Укажите, из какого аккаунта копировать.",
+                name
+            ),
+            (Msg::SeedNothingToCopy(ref source), Lang::En) => {
+                format!("  nothing to copy from {}", source)
+            }
+            (Msg::SeedNothingToCopy(ref source), Lang::Ru) => {
+                format!("  нечего копировать из {}", source)
+            }
 
             // doctor
             (Msg::RelativeTime(secs), lang) => relative_time(secs, lang),
@@ -1111,17 +1188,86 @@ impl I18n {
             (Msg::UsageWindowHasReset, Lang::Ru) => {
                 s("окно с тех пор обнулилось — сохранённая цифра от прошлого")
             }
+            (Msg::ChromeState(ref account, ref state), Lang::En) => {
+                format!("  {}  Claude in Chrome: {}", account, state)
+            }
+            (Msg::ChromeState(ref account, ref state), Lang::Ru) => {
+                format!("  {}  Claude in Chrome: {}", account, state)
+            }
+            (Msg::ChromeSet(ref account, on), Lang::En) => format!(
+                "  {}  Claude in Chrome: {} (restart any session in that account)",
+                account,
+                if on { "on" } else { "off" }
+            ),
+            (Msg::ChromeSet(ref account, on), Lang::Ru) => format!(
+                "  {}  Claude in Chrome: {} (перезапустите сессии этого аккаунта)",
+                account,
+                if on { "on" } else { "off" }
+            ),
+            (Msg::ChromeRefused(ref account, ref said), Lang::En) => {
+                format!("  {}  Claude Code refused: {}", account, said)
+            }
+            (Msg::ChromeRefused(ref account, ref said), Lang::Ru) => {
+                format!("  {}  Claude Code отказался: {}", account, said)
+            }
+            (Msg::ChromeClaudeMissing(ref why), Lang::En) => format!(
+                "chrome: could not run `claude` — the write goes through its own \
+                 edit-chrome-settings, so Claude Code has to be on PATH ({})",
+                why
+            ),
+            (Msg::ChromeClaudeMissing(ref why), Lang::Ru) => format!(
+                "chrome: не удалось запустить `claude` — запись идёт через его же \
+                 edit-chrome-settings, поэтому Claude Code должен быть в PATH ({})",
+                why
+            ),
+            (Msg::ChromeNoStandardAccount, Lang::En) => {
+                s("chrome: no standard ~/.claude/ account on this machine")
+            }
+            (Msg::ChromeNoStandardAccount, Lang::Ru) => {
+                s("chrome: на этой машине нет стандартного аккаунта ~/.claude/")
+            }
             (Msg::DoctorChromeOff(ref names), Lang::En) => format!(
                 "Claude in Chrome is off in: {}. Claude Code keeps that switch \
                  per config dir, so the browser tools stay missing there until \
-                 you run `/chrome` once inside that account.",
+                 it is turned on: `claude-acc chrome <account> --on`, from a \
+                 shell outside a Claude Code session.",
                 names
+            ),
+            (Msg::DoctorStrayEntries(ref names, ref dir), Lang::En) => format!(
+                "Not accounts, in {}: {}. Nothing here created those, and no \
+                 command here can act on them — `remove` takes an account \
+                 directory and nothing else — so clearing them up is yours \
+                 to do.",
+                dir, names
+            ),
+            (Msg::DoctorStrayEntries(ref names, ref dir), Lang::Ru) => format!(
+                "Это не аккаунты, лежит в {}: {}. Их здесь никто не создавал, \
+                 и сделать с ними отсюда нельзя ничего — `remove` принимает \
+                 только папку аккаунта, — так что убирать их вам.",
+                dir, names
+            ),
+            (Msg::DoctorLinkedEntries(ref names, ref dir), Lang::En) => format!(
+                "Symlinks, in {}: {}. `run` and `remove` follow one, while \
+                 `list` skips it and the GUI refuses account storage behind \
+                 a symlink outright — so make it a real directory if it is \
+                 meant to be an account. Removing it should remove the link, \
+                 not whatever it leads to.",
+                dir, names
+            ),
+            (Msg::DoctorLinkedEntries(ref names, ref dir), Lang::Ru) => format!(
+                "Это симлинки, лежат в {}: {}. `run` и `remove` по ним идут, \
+                 а `list` их пропускает, GUI же отказывается от хранилища за \
+                 симлинком наотрез — так что если это задумано как аккаунт, \
+                 сделайте настоящий каталог. Удалять, если решите, нужно сам \
+                 симлинк, а не то, куда он ведёт.",
+                dir, names
             ),
             (Msg::DoctorChromeOff(ref names), Lang::Ru) => format!(
                 "Claude in Chrome выключен в: {}. Claude Code хранит этот \
                  переключатель отдельно для каждой config-папки, поэтому \
-                 браузерные инструменты там не появятся, пока вы один раз не \
-                 выполните `/chrome` внутри этого аккаунта.",
+                 браузерные инструменты там не появятся, пока его не включить: \
+                 `claude-acc chrome <аккаунт> --on`, из оболочки вне сессии \
+                 Claude Code.",
                 names
             ),
             // Two separate sentences rather than one with a hole in it: an
@@ -1329,6 +1475,12 @@ pub enum Msg {
     AddHintLink(String),
     LoginNotFound(String),
     LoginStart(String),
+    /// The standard account's Keychain entries could not be read, so the
+    /// auth flow about to run is not guarded against overwriting them.
+    KeychainGuardUnreadable,
+    /// The captured entries could not be put back, so the standard account
+    /// is left holding whatever the auth flow wrote.
+    KeychainRestoreFailed,
     LoginDone,
     RemoveNotFound(String),
     RemoveConfirm(String),
@@ -1344,6 +1496,12 @@ pub enum Msg {
     LinkNotFound(String),
     LinkDone(String, String),
     LinkDoneDefault(String),
+    /// A directory now rotates between several accounts: what that costs.
+    LinkRotationWarning(String),
+    /// `link --add` for an account the directory already has.
+    LinkAlreadyAdded(String),
+    /// `link --add`: the directory now has one more account.
+    LinkAdded(String, String),
     UnlinkNone,
     UnlinkDone(String),
     StatusActive(String, String),
@@ -1353,6 +1511,8 @@ pub enum Msg {
     LinksEmpty,
     LinksHeader,
     LinksActive,
+    /// Which of a directory's several accounts a launch would take now.
+    LinksChosen(String),
     ReservedName(String),
     NameInvalid,
     InstallUpToDate(String),
@@ -1372,7 +1532,9 @@ pub enum Msg {
     DuplicateAccountWarning(String, String),
     RelativeTime(u64),
     SeedCopied(String),
-    SeedNothingToCopy,
+    SeedNothingToCopy(String),
+    CloneSettingsSameAccount(String),
+    CloneSettingsNoHome,
     UsageHeader,
     UsageResetsIn(String),
     UsageAvailableNow,
@@ -1452,6 +1614,13 @@ pub enum Msg {
     LockCorrupt(String, String, String),
     DoctorDriftHint,
     DoctorChromeOff(String),
+    ChromeState(String, String),
+    ChromeSet(String, bool),
+    ChromeRefused(String, String),
+    ChromeClaudeMissing(String),
+    ChromeNoStandardAccount,
+    DoctorStrayEntries(String, String),
+    DoctorLinkedEntries(String, String),
     DoctorCredentialStoreShared(String),
     DoctorCredentialStoreLegacy,
     UsageFromCache(u64),
