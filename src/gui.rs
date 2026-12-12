@@ -162,7 +162,14 @@ impl Snapshot {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Binding {
     pub directory: String,
+    /// The first account bound to the directory. Kept as its own field so a
+    /// consumer written before directories could name several still shows a
+    /// name rather than nothing.
     pub account: String,
+    /// Every account bound to it, in binding order — one element in the
+    /// ordinary case. With several, which one a launch uses is decided by
+    /// how much quota each has left, so this is a list and not a choice.
+    pub accounts: Vec<String>,
     pub exists: bool,
 }
 
@@ -513,10 +520,11 @@ pub fn bindings(config: &AppConfig, selected: Option<&str>) -> Result<Bindings, 
     Ok(Bindings {
         bindings: links
             .into_iter()
-            .map(|(directory, account)| Binding {
+            .map(|(directory, accounts)| Binding {
                 exists: Path::new(&directory).is_dir(),
                 directory,
-                account,
+                account: accounts.first().cloned().unwrap_or_default(),
+                accounts,
             })
             .collect(),
         selected: selected.map(|p| Selection {
@@ -980,6 +988,7 @@ mod tests {
             bindings: vec![Binding {
                 directory: "/Projects".into(),
                 account: "work".into(),
+                accounts: vec!["work".into(), "work-2".into()],
                 exists: true,
             }],
             selected: Some(Selection {

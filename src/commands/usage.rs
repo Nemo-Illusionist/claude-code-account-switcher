@@ -79,7 +79,7 @@ pub fn print_usage(usage: &Usage, i18n: &I18n) {
 fn print_cached_usage(usage: &Usage, i18n: &I18n) {
     for (label, w) in [("5h", &usage.five_hour), ("7d", &usage.seven_day)] {
         let Some(w) = w else { continue };
-        if has_reset(w) {
+        if identity::window_has_reset(w) {
             println!("      {}  {}", label, i18n.msg(Msg::UsageWindowHasReset));
         } else {
             print_window(label, w, i18n);
@@ -89,13 +89,6 @@ fn print_cached_usage(usage: &Usage, i18n: &I18n) {
 
 /// Whether this window's reset moment has already passed, making its
 /// utilization the spend of a window that has ended.
-fn has_reset(w: &UsageWindow) -> bool {
-    w.resets_at
-        .as_deref()
-        .and_then(identity::seconds_until)
-        .is_some_and(|secs| secs <= 0)
-}
-
 fn print_window(label: &str, w: &UsageWindow, i18n: &I18n) {
     let pct = w.utilization.clamp(0.0, 100.0);
     let reset = reset_label(w.resets_at.as_deref(), i18n);
@@ -221,19 +214,25 @@ mod tests {
     // full", so `print_cached_usage` draws none.
     #[test]
     fn a_window_whose_reset_has_passed_is_recognised() {
-        assert!(has_reset(&window(Some("2020-01-01T00:00:00Z"))));
+        assert!(identity::window_has_reset(&window(Some(
+            "2020-01-01T00:00:00Z"
+        ))));
     }
 
     #[test]
     fn a_window_still_running_is_not() {
-        assert!(!has_reset(&window(Some("2099-01-01T00:00:00Z"))));
+        assert!(!identity::window_has_reset(&window(Some(
+            "2099-01-01T00:00:00Z"
+        ))));
     }
 
     // No reset timestamp, and one that does not parse, both mean "we cannot
     // say it has reset" — the bar is drawn rather than suppressed on a guess.
     #[test]
     fn a_window_without_a_usable_reset_is_not_treated_as_reset() {
-        assert!(!has_reset(&window(None)));
-        assert!(!has_reset(&window(Some("not a timestamp"))));
+        assert!(!identity::window_has_reset(&window(None)));
+        assert!(!identity::window_has_reset(&window(Some(
+            "not a timestamp"
+        ))));
     }
 }

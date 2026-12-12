@@ -210,6 +210,37 @@ impl I18n {
             (Msg::LinkDone(ref dir, ref n), Lang::Ru) => format!("{} → аккаунт '{}'", dir, n),
             (Msg::LinkDoneDefault(ref dir), Lang::En) => format!("{} → ~/.claude/ (default)", dir),
             (Msg::LinkDoneDefault(ref dir), Lang::Ru) => format!("{} → ~/.claude/ (default)", dir),
+            (Msg::LinkRotationWarning(ref names), Lang::En) => format!(
+                "This directory now rotates between {}: each launch takes whichever has \
+                 the most of its 5-hour rate limit left.\n  Worth knowing: sessions, \
+                 settings and MCP servers belong to the account they were made under, so \
+                 `claude --continue` and `--resume` see only the history of the account \
+                 chosen this time. `claude-acc sessions` lists them across accounts, and \
+                 `claude-acc session copy <id> --to <account>` brings one over.",
+                names
+            ),
+            (Msg::LinkRotationWarning(ref names), Lang::Ru) => format!(
+                "Эта директория теперь чередует {}: каждый запуск берёт тот аккаунт, у \
+                 которого больше осталось от 5-часового лимита.\n  Что стоит знать: \
+                 сессии, настройки и MCP-серверы принадлежат тому аккаунту, под которым \
+                 были созданы, поэтому `claude --continue` и `--resume` видят историю \
+                 только выбранного в этот раз аккаунта. `claude-acc sessions` показывает \
+                 их по всем аккаунтам, а `claude-acc session copy <id> --to <аккаунт>` \
+                 переносит нужную.",
+                names
+            ),
+            (Msg::LinkAlreadyAdded(ref n), Lang::En) => {
+                format!("Already bound to '{}'; nothing to add.", n)
+            }
+            (Msg::LinkAlreadyAdded(ref n), Lang::Ru) => {
+                format!("Уже привязана к '{}' — добавлять нечего.", n)
+            }
+            (Msg::LinkAdded(ref dir, ref n), Lang::En) => {
+                format!("{} + account '{}'", dir, n)
+            }
+            (Msg::LinkAdded(ref dir, ref n), Lang::Ru) => {
+                format!("{} + аккаунт '{}'", dir, n)
+            }
 
             // unlink
             (Msg::UnlinkNone, Lang::En) => s("No link for the current directory."),
@@ -243,6 +274,8 @@ impl I18n {
             (Msg::LinksHeader, Lang::Ru) => s("Привязки:"),
             (Msg::LinksActive, Lang::En) => s("← active"),
             (Msg::LinksActive, Lang::Ru) => s("← активна"),
+            (Msg::LinksChosen(ref n), Lang::En) => format!("(now: {})", n),
+            (Msg::LinksChosen(ref n), Lang::Ru) => format!("(сейчас: {})", n),
 
             // reserved
             (Msg::ReservedName(ref n), Lang::En) => format!("'{}' is a reserved name.", n),
@@ -1463,6 +1496,12 @@ pub enum Msg {
     LinkNotFound(String),
     LinkDone(String, String),
     LinkDoneDefault(String),
+    /// A directory now rotates between several accounts: what that costs.
+    LinkRotationWarning(String),
+    /// `link --add` for an account the directory already has.
+    LinkAlreadyAdded(String),
+    /// `link --add`: the directory now has one more account.
+    LinkAdded(String, String),
     UnlinkNone,
     UnlinkDone(String),
     StatusActive(String, String),
@@ -1472,6 +1511,8 @@ pub enum Msg {
     LinksEmpty,
     LinksHeader,
     LinksActive,
+    /// Which of a directory's several accounts a launch would take now.
+    LinksChosen(String),
     ReservedName(String),
     NameInvalid,
     InstallUpToDate(String),

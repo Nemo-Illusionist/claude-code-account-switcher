@@ -9,7 +9,7 @@ pub fn run(config: &AppConfig, i18n: &I18n) {
     let linked_dir = resolve::find_linked_dir(config, &cwd);
 
     if let Some(ref ld) = linked_dir {
-        let account = config.get_link(ld).ok().flatten();
+        let account = resolve::account_for_linked_dir(config, ld);
         if let Some(ref acc) = account {
             let dir_name = std::path::Path::new(ld)
                 .file_name()

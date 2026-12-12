@@ -74,6 +74,7 @@ _claude_acc_complete() {
             add) COMPREPLY=($(compgen -W "--seed -s" -- "$cur")) ;;
             remove) COMPREPLY=($(compgen -W "--force -f --purge" -- "$cur")) ;;
             lock) COMPREPLY=($(compgen -W "--force -f" -- "$cur")) ;;
+            link) COMPREPLY=($(compgen -W "--add" -- "$cur")) ;;
             import) COMPREPLY=($(compgen -W "--move" -- "$cur")) ;;
             statusline) COMPREPLY=($(compgen -W "--install" -- "$cur")) ;;
             sessions) COMPREPLY=($(compgen -W "--all" -- "$cur")) ;;

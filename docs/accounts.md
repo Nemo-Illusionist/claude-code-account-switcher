@@ -161,6 +161,80 @@ claude-acc link work-ml
 
 > Note: `claude-acc add` runs `claude login`, so you'll need to log in again (same account, just a new config directory).
 
+## Several accounts in one directory
+
+One directory can name more than one account. `--add` keeps the accounts
+already bound and adds another:
+
+```bash
+$ cd ~/project
+$ claude-acc link work
+project → account 'work'
+$ claude-acc link work-2 --add
+project + account 'work-2'
+This directory now rotates between work, work-2: each launch takes whichever has the most of its 5-hour rate limit left.
+  Worth knowing: sessions, settings and MCP servers belong to the account they were made under, so `claude --continue` and `--resume` see only the history of the account chosen this time. `claude-acc sessions` lists them across accounts, and `claude-acc session copy <id> --to <account>` brings one over.
+```
+
+Without `--add`, `link` replaces the binding, exactly as it always did.
+
+`links` shows every account a directory names, and which one a launch would
+take right now:
+
+```bash
+$ claude-acc links
+Links:
+  ~/project → work, work-2  (now: work-2)  ← active
+```
+
+### How the account gets chosen
+
+Least used wins — read from the 5-hour rate-limit window, the one that runs
+out in the middle of a working day. The figure is Claude Code's own last
+reading, taken from `cachedUsageUtilization` in that account's config: a
+local JSON parse, no token, no Keychain, no request.
+
+Two rules matter more than the arithmetic:
+
+- **A window whose reset has passed counts as empty**, whatever the recorded
+  figure says. Cached numbers go stale in the direction that hurts most: an
+  account that hit its limit stays recorded at 100% long after the five hours
+  are up. The reset time is also why no age limit is needed — a reading whose
+  reset is still ahead belongs to the window running now.
+- **An account nothing is known about counts as empty too, and loses every
+  tie.** The opposite rule would leave a freshly bound account unused until
+  its owner happened to open `/usage` there, which reads as the binding being
+  ignored. Being optimistic costs a session that starts on an account which
+  turns out to be spent — visible, and recoverable with
+  `claude-acc run <other> …`.
+
+Equal figures go to the account bound first, so the choice is stable rather
+than alternating on every prompt. `claude-acc usage` shows what each account
+has left, and `claude-acc links` which one that makes the current pick.
+
+The choice is made when the shell enters the directory — the same moment the
+account is picked for a single binding — and it stands until the next `cd`
+into it or the next shell. So a shell left open all day keeps the account it
+chose on arrival, even after that account's window runs out; `cd .` picks
+again, and `claude-acc run <name> …` overrides the choice outright.
+
+### What rotating costs
+
+Sessions, settings and MCP servers belong to the account they were made
+under — that is the whole point of a separate config dir. So in a rotating
+directory, `claude --continue` and `claude --resume` see only the history of
+the account chosen this time; a conversation started yesterday under `work`
+is not in the list when today's launch lands on `work-2`.
+
+That is what the warning at bind time is about. [`sessions`](sessions.md)
+lists conversations across accounts, and `claude-acc session copy <id> --to
+<account>` brings one over, so a session is recoverable — but it is a step,
+not something the rotation does for you.
+
+If a directory needs one account and no surprises, bind one account. The
+rotation is for the case where the 5-hour limit, not the configuration, is
+what keeps stopping the work.
+
 ## Logging in to an account with `run`
 
 `run` forwards everything after the account name to `claude`, so an auth flow

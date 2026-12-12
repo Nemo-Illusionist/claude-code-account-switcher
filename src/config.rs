@@ -261,37 +261,101 @@ impl AppConfig {
 
     // --- links file ---
 
-    pub fn all_links(&self) -> io::Result<Vec<(String, String)>> {
+    /// Every binding, as `directory -> accounts`.
+    ///
+    /// A line is `dir=account`, or `dir=account,account,…` for a directory
+    /// bound to several. The comma is safe as the separator because
+    /// `validate_name` admits only `[A-Za-z0-9_-]`, so no account name can
+    /// contain one — and a name that somehow does is dropped here rather
+    /// than silently becoming two.
+    ///
+    /// Order is the order they were bound in, and it is meaningful: it
+    /// decides ties when two accounts have the same amount of quota left
+    /// (`resolve::resolve_account`). Duplicates are collapsed, since a
+    /// directory bound twice to one account is a typo, not a weighting.
+    pub fn all_links(&self) -> io::Result<Vec<(String, Vec<String>)>> {
         let content = fs::read_to_string(self.links_path())?;
         let mut links = Vec::new();
         for line in content.lines() {
-            if let Some((dir, account)) = line.split_once('=') {
+            if let Some((dir, accounts)) = line.split_once('=') {
                 let dir = dir.trim();
-                let account = account.trim();
-                if !dir.is_empty() && !account.is_empty() {
-                    links.push((dir.to_string(), account.to_string()));
+                if dir.is_empty() {
+                    continue;
+                }
+                let mut names: Vec<String> = Vec::new();
+                for name in accounts.split(',') {
+                    let name = name.trim();
+                    if name.is_empty() || !(name == "default" || validate_name(name)) {
+                        continue;
+                    }
+                    if !names.iter().any(|n| n == name) {
+                        names.push(name.to_string());
+                    }
+                }
+                if !names.is_empty() {
+                    links.push((dir.to_string(), names));
                 }
             }
         }
         Ok(links)
     }
 
-    pub fn get_link(&self, dir: &str) -> io::Result<Option<String>> {
-        let links = self.all_links()?;
-        for (d, acc) in &links {
-            if d == dir {
-                return Ok(Some(acc.clone()));
-            }
-        }
-        Ok(None)
+    /// Every account bound to `dir`, in binding order. Empty when the
+    /// directory has no binding of its own — callers that walk ancestors
+    /// cannot tell those apart from a dir bound to nothing, and there is no
+    /// such thing: an empty list is never written.
+    pub fn get_link_accounts(&self, dir: &str) -> io::Result<Vec<String>> {
+        Ok(self
+            .all_links()?
+            .into_iter()
+            .find(|(d, _)| d == dir)
+            .map(|(_, accounts)| accounts)
+            .unwrap_or_default())
     }
 
+    /// The first account bound to `dir`, for callers that want one name and
+    /// not a choice — `status`, `whoami`, the manager's listing. Which
+    /// account a *launch* uses is `resolve::resolve_account`, and with
+    /// several bound they are not the same answer.
+    pub fn get_link(&self, dir: &str) -> io::Result<Option<String>> {
+        Ok(self.get_link_accounts(dir)?.into_iter().next())
+    }
+
+    /// Bind `dir` to exactly `account`, replacing whatever was there.
     pub fn set_link(&self, dir: &str, account: &str) -> io::Result<()> {
+        self.set_link_accounts(dir, std::slice::from_ref(&account.to_string()))
+    }
+
+    /// Bind `dir` to `accounts`, in that order. An empty list removes the
+    /// binding, so the file never holds a directory bound to nothing.
+    pub fn set_link_accounts(&self, dir: &str, accounts: &[String]) -> io::Result<()> {
         self.locked(|| {
             let mut links = self.all_links()?;
             links.retain(|(d, _)| d != dir);
-            links.push((dir.to_string(), account.to_string()));
+            if !accounts.is_empty() {
+                links.push((dir.to_string(), accounts.to_vec()));
+            }
             self.write_links(&links)
+        })
+    }
+
+    /// Add `account` to `dir`'s binding, keeping the ones already there.
+    /// `Ok(false)` means it was bound already. The whole read-modify-write
+    /// is under the lock, so two shells adding at once cannot drop one of
+    /// the additions.
+    pub fn add_link_account(&self, dir: &str, account: &str) -> io::Result<bool> {
+        self.locked(|| {
+            let mut links = self.all_links()?;
+            if let Some((_, accounts)) = links.iter_mut().find(|(d, _)| d == dir) {
+                if accounts.iter().any(|n| n == account) {
+                    return Ok(false);
+                }
+                accounts.push(account.to_string());
+            } else {
+                links.push((dir.to_string(), vec![account.to_string()]));
+            }
+            self.write_links(&links)?;
+            Ok(true)
         })
     }
 
@@ -308,18 +372,24 @@ impl AppConfig {
         })
     }
 
+    /// Forget `account` everywhere — `remove` calls this. With several
+    /// accounts bound to a directory only that one goes: dropping the whole
+    /// line would unbind directories from accounts that still exist.
     pub fn remove_links_for_account(&self, account: &str) -> io::Result<()> {
         self.locked(|| {
             let mut links = self.all_links()?;
-            links.retain(|(_, a)| a != account);
+            for (_, accounts) in links.iter_mut() {
+                accounts.retain(|a| a != account);
+            }
+            links.retain(|(_, accounts)| !accounts.is_empty());
             self.write_links(&links)
         })
     }
 
-    fn write_links(&self, links: &[(String, String)]) -> io::Result<()> {
+    fn write_links(&self, links: &[(String, Vec<String>)]) -> io::Result<()> {
         let content: String = links
             .iter()
-            .map(|(d, a)| format!("{}={}", d, a))
+            .map(|(d, accounts)| format!("{}={}", d, accounts.join(",")))
             .collect::<Vec<_>>()
             .join("\n");
         let content = if content.is_empty() {
@@ -549,6 +619,146 @@ mod tests {
         let raw = fs::read_to_string(c.config_path()).unwrap();
         assert_eq!(raw.matches("resume_hook=").count(), 1, "{}", raw);
         assert_eq!(c.get_setting("resume_hook").as_deref(), Some("on"));
+        let _ = fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn a_directory_can_name_several_accounts() {
+        let c = temp_config("multi");
+        fs::write(
+            c.links_path(),
+            "/p/one=work\n/p/two=work,work-2, personal \n",
+        )
+        .unwrap();
+        assert_eq!(
+            c.all_links().unwrap(),
+            vec![
+                ("/p/one".to_string(), vec!["work".to_string()]),
+                (
+                    "/p/two".to_string(),
+                    vec![
+                        "work".to_string(),
+                        "work-2".to_string(),
+                        "personal".to_string()
+                    ]
+                ),
+            ]
+        );
+        // The single-name accessor keeps meaning one name: the first.
+        assert_eq!(c.get_link("/p/two").unwrap(), Some("work".to_string()));
+        assert_eq!(
+            c.get_link_accounts("/p/two").unwrap(),
+            vec![
+                "work".to_string(),
+                "work-2".to_string(),
+                "personal".to_string()
+            ]
+        );
+        assert!(c.get_link_accounts("/p/nothing").unwrap().is_empty());
+        let _ = fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn a_name_no_command_accepts_is_dropped_rather_than_split() {
+        // Written by hand, or by an older build with a name in it that this
+        // one rejects. `a b` is not a name here, and neither is the empty
+        // string a stray comma leaves behind — taking either as an account
+        // would send a launch to a directory that cannot exist.
+        let c = temp_config("multi-bad");
+        fs::write(c.links_path(), "/p=work,,a b,work-2,\n").unwrap();
+        assert_eq!(
+            c.get_link_accounts("/p").unwrap(),
+            vec!["work".to_string(), "work-2".to_string()]
+        );
+        // And a line whose every name is unusable is no binding at all,
+        // rather than a directory bound to nothing.
+        fs::write(c.links_path(), "/p=a b\n").unwrap();
+        assert!(c.all_links().unwrap().is_empty());
+        let _ = fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn the_same_account_twice_is_one_account() {
+        // A directory bound twice to one account is a typo, not a weighting.
+        let c = temp_config("multi-dupe");
+        fs::write(c.links_path(), "/p=work,work\n").unwrap();
+        assert_eq!(c.get_link_accounts("/p").unwrap(), vec!["work".to_string()]);
+        assert!(!c.add_link_account("/p", "work").unwrap());
+        assert_eq!(c.get_link_accounts("/p").unwrap(), vec!["work".to_string()]);
+        let _ = fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn adding_keeps_the_accounts_already_bound_and_their_order() {
+        // Order is not cosmetic: it decides ties in resolve::pick.
+        let c = temp_config("multi-add");
+        assert!(c.add_link_account("/p", "work").unwrap());
+        assert!(c.add_link_account("/p", "work-2").unwrap());
+        assert_eq!(
+            c.get_link_accounts("/p").unwrap(),
+            vec!["work".to_string(), "work-2".to_string()]
+        );
+        assert_eq!(
+            fs::read_to_string(c.links_path()).unwrap(),
+            "/p=work,work-2\n"
+        );
+        // Binding without --add is still a replacement.
+        c.set_link("/p", "personal").unwrap();
+        assert_eq!(
+            c.get_link_accounts("/p").unwrap(),
+            vec!["personal".to_string()]
+        );
+        let _ = fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn removing_an_account_leaves_the_others_bound() {
+        // Regression shape: the old retain dropped the whole line if the
+        // account appeared in it, which would unbind a directory from the
+        // accounts it still has.
+        let c = temp_config("multi-remove");
+        c.set_link_accounts(
+            "/p",
+            &[
+                "work".to_string(),
+                "work-2".to_string(),
+                "personal".to_string(),
+            ],
+        )
+        .unwrap();
+        c.set_link("/q", "work").unwrap();
+        c.remove_links_for_account("work-2").unwrap();
+        assert_eq!(
+            c.get_link_accounts("/p").unwrap(),
+            vec!["work".to_string(), "personal".to_string()]
+        );
+        // A directory left with nothing loses its line instead of becoming
+        // a binding to no account at all.
+        c.remove_links_for_account("work").unwrap();
+        assert!(c.get_link_accounts("/q").unwrap().is_empty());
+        assert_eq!(
+            c.all_links().unwrap(),
+            vec![("/p".to_string(), vec!["personal".to_string()])]
+        );
+        let _ = fs::remove_dir_all(&c.base_dir);
+    }
+
+    #[test]
+    fn concurrent_adders_do_not_drop_each_others_accounts() {
+        // `add_link_account` is a read-modify-write of one line, which is
+        // exactly the shape that lost a binding before set_link was locked.
+        let c = temp_config("multi-concurrent");
+        let base = c.base_dir.clone();
+        std::thread::scope(|s| {
+            for t in 0..8 {
+                let base = base.clone();
+                s.spawn(move || {
+                    let c = AppConfig { base_dir: base };
+                    c.add_link_account("/p", &format!("acc-{t}")).unwrap();
+                });
+            }
+        });
+        assert_eq!(c.get_link_accounts("/p").unwrap().len(), 8);
         let _ = fs::remove_dir_all(&c.base_dir);
     }
 
