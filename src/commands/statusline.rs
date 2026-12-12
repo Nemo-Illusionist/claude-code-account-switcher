@@ -85,7 +85,47 @@ fn segments(
     if let Some(seg) = context_segment(v, ccd, env_window) {
         segs.push(seg);
     }
+    for (label, pct) in rate_limit_windows(v) {
+        segs.push(rate_limit_segment(label, pct));
+    }
     segs
+}
+
+/// The subscription windows Claude Code reports, in the order they are drawn:
+/// the 5-hour one, then the 7-day one, each with its used percentage.
+///
+/// Read out of Claude Code 2.1.346, the status line payload description:
+/// `rate_limits` is optional — "Only present for subscribers … after first
+/// API response, while at least one window is present" — and so is each of
+/// `five_hour` and `seven_day` inside it, "present only while the API reports
+/// it and its resets_at has not passed", each carrying `used_percentage`
+/// (0–100) and `resets_at`. A window that is absent, or whose percentage is
+/// not a number, is left out rather than drawn as zero: an empty bar would
+/// say the quota is untouched when nothing is known about it.
+///
+/// `spend_limit`, a gateway's budget in the same block, is not drawn here.
+fn rate_limit_windows(v: &Value) -> Vec<(&'static str, f64)> {
+    [("5h", "five_hour"), ("7d", "seven_day")]
+        .into_iter()
+        .filter_map(|(label, key)| {
+            v.pointer(&format!("/rate_limits/{key}/used_percentage"))
+                .and_then(Value::as_f64)
+                .filter(|p| p.is_finite())
+                .map(|p| (label, p))
+        })
+        .collect()
+}
+
+/// One subscription window as `5h ▓▓▓░░░░░░░  30%`.
+///
+/// The same fixed-width bar as the context meter, with the label in front so
+/// the two kinds of meter cannot be mistaken for each other — reading the
+/// context meter as the quota is what #140 was about. Here the colour follows
+/// the percentage itself: there is no reserve to measure against, the wall is
+/// 100%.
+fn rate_limit_segment(label: &str, pct: f64) -> String {
+    let (code, body) = usage_parts(pct, pct);
+    format!("{} {}", paint("90", label), paint(code, &body))
 }
 
 /// `CLAUDE_CONFIG_DIR`, or `None` when it is unset or empty.
@@ -1049,6 +1089,77 @@ mod tests {
             settings_root(Err(std::io::ErrorKind::PermissionDenied.into())),
             None
         );
+    }
+
+    // The payload shape is the one Claude Code 2.1.346 documents for the
+    // status line: `rate_limits.{five_hour,seven_day}.used_percentage`.
+    #[test]
+    fn both_subscription_windows_are_read_in_order() {
+        let v: Value = serde_json::from_str(
+            r#"{"rate_limits":{
+                "seven_day":{"used_percentage":18.2,"resets_at":1700600000},
+                "five_hour":{"used_percentage":42,"resets_at":1700007200}}}"#,
+        )
+        .unwrap();
+        assert_eq!(rate_limit_windows(&v), vec![("5h", 42.0), ("7d", 18.2)]);
+    }
+
+    // Each window is optional on its own, and the block is absent for API-key
+    // sessions. A missing window must not be drawn as an empty bar, which
+    // would claim the quota is untouched.
+    #[test]
+    fn a_missing_window_is_left_out_rather_than_drawn_as_zero() {
+        let only_week: Value = serde_json::from_str(
+            r#"{"rate_limits":{"seven_day":{"used_percentage":71,"resets_at":1700600000}}}"#,
+        )
+        .unwrap();
+        assert_eq!(rate_limit_windows(&only_week), vec![("7d", 71.0)]);
+
+        let none: Value = serde_json::from_str(r#"{"model":{"display_name":"Opus"}}"#).unwrap();
+        assert_eq!(rate_limit_windows(&none), vec![]);
+
+        let malformed: Value = serde_json::from_str(
+            r#"{"rate_limits":{"five_hour":{"used_percentage":"42"},"seven_day":{}}}"#,
+        )
+        .unwrap();
+        assert_eq!(rate_limit_windows(&malformed), vec![]);
+    }
+
+    #[test]
+    fn a_subscription_window_is_a_labelled_bar_coloured_by_its_own_figure() {
+        unsafe { std::env::set_var("NO_COLOR", "1") };
+        assert_eq!(rate_limit_segment("5h", 42.0), "5h ▓▓▓▓░░░░░░  42%");
+        assert_eq!(rate_limit_segment("7d", 100.0), "7d ▓▓▓▓▓▓▓▓▓▓ 100%");
+        // Past the limit the figure stays on the scale, like the meter's.
+        assert_eq!(rate_limit_segment("7d", 130.0), "7d ▓▓▓▓▓▓▓▓▓▓ 100%");
+        // The colour is picked from the figure itself — no reserve applies.
+        assert_eq!(usage_parts(85.0, 85.0).0, "1;31");
+        assert_eq!(usage_parts(42.0, 42.0).0, "32");
+    }
+
+    #[test]
+    fn the_subscription_meters_follow_the_context_meter() {
+        unsafe { std::env::set_var("NO_COLOR", "1") };
+        let base = scratch("rate-limits");
+        let config = AppConfig {
+            base_dir: base.join("switch"),
+        };
+        let account = config.accounts_dir().join("work");
+        std::fs::create_dir_all(&account).unwrap();
+        let payload = serde_json::json!({
+            "context_window": {"total_input_tokens": 393_500,
+                               "context_window_size": 1_000_000,
+                               "remaining_percentage": 61},
+            "rate_limits": {"five_hour": {"used_percentage": 42, "resets_at": 1},
+                            "seven_day": {"used_percentage": 18, "resets_at": 1}}
+        });
+        let segs = segments(&payload, &config, Some(&account), None);
+        let n = segs.len();
+        assert!(n >= 4, "got {segs:?}");
+        assert!(segs[n - 3].ends_with(" 39%"), "context meter: {segs:?}");
+        assert_eq!(segs[n - 2], "5h ▓▓▓▓░░░░░░  42%");
+        assert_eq!(segs[n - 1], "7d ▓░░░░░░░░░  18%");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

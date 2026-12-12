@@ -2,10 +2,10 @@
 
 [← README](../README.md) · [Русский](ru/statusline.md)
 
-Claude Code can show a custom status bar at the bottom of the screen. `claude-acc statusline` renders one that leads with **the account this session is running under** — the one thing Claude Code itself can't show — followed by git branch, model, project, and a context-window meter:
+Claude Code can show a custom status bar at the bottom of the screen. `claude-acc statusline` renders one that leads with **the account this session is running under** — the one thing Claude Code itself can't show — followed by git branch, model, project, a context-window meter, and — on a subscription — how much of the 5-hour and 7-day rate limits is spent:
 
 ```
-work │ ⎇ main │ Opus 4.8 (1M context) │ my-repo │ ▓▓▓░░░░░░░  39%
+work │ ⎇ main │ Opus 4.8 (1M context) │ my-repo │ ▓▓▓░░░░░░░  39% │ 5h ▓▓▓▓░░░░░░  42% │ 7d ▓░░░░░░░░░  18%
 ```
 
 Install it into the active account's `settings.json` with one command:
@@ -32,7 +32,7 @@ CLAUDE_CONFIG_DIR=~/.claude claude-acc statusline --install
 
 It is **the context window of the current session**, from `context_window.remaining_percentage` against the window the session is held to, coloured green → yellow → orange → bold red as auto-compaction approaches. It is omitted early on, before Claude Code populates the block.
 
-It is **not** your subscription quota. That is a different number, and [`claude-acc usage`](identity.md#how-much-rate-limit-is-left-usage) is what shows it — the 5-hour and 7-day rate-limit windows. The two never agree, because they measure different things: one is how full this conversation is, the other is how much of your plan you have spent. Reading the meter as the quota is what [#140](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/140) was about, and these guides were the reason — they described the 5-hour reading long after the meter had stopped showing it.
+It is **not** your subscription quota. That is a different number, shown by the labelled `5h` and `7d` meters after it (see [below](#the-5h-and-7d-meters)) and by [`claude-acc usage`](identity.md#how-much-rate-limit-is-left-usage) — the 5-hour and 7-day rate-limit windows. The two never agree, because they measure different things: one is how full this conversation is, the other is how much of your plan you have spent. Reading the meter as the quota is what [#140](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/140) was about, and these guides were the reason — they described the 5-hour reading long after the meter had stopped showing it.
 
 The number is the used share of the window **this session is actually held to**, counted from the same token sum Claude Code counts, so it reads as Claude Code reads it: 393.5k of 1M is 39% in both places. (Claude Code's own footer additionally keeps an output reserve of up to 20k tokens out of the window it divides by, so once the window is small its figure runs a few points ahead of this one.)
 
@@ -58,6 +58,14 @@ The colour is the part that knows about auto-compaction: a slice of that window 
 | bold red | compaction is imminent |
 
 So the digits answer *how full is this conversation*, and the colour answers *how close is the wall*. Earlier versions scaled the digits too, which made the same session read 47% here and 39% in the application — two numbers for one quantity, with nothing on screen to say which was which.
+
+### The `5h` and `7d` meters
+
+After the context meter come the two subscription windows, each its own bar: `5h` is the share of the 5-hour rate limit spent, `7d` the share of the 7-day one. They come from `rate_limits.five_hour` and `rate_limits.seven_day` in the same session JSON, so they cost no API call either — the figure is the one Claude Code itself was last told by the API.
+
+Claude Code sends a window only to subscribers, only after the first response of the session, and only until that window resets, so each meter appears on its own when there is something to show and is left out — never drawn as an empty bar — when there is not. An API-key session shows neither.
+
+The colour follows the figure itself: green under 50%, yellow, orange from 65%, bold red from 80%. There is no reserve here — the wall is 100%. A gateway's `spend_limit` in the same block is not drawn.
 
 Prefer to wire it up by hand? Point `statusLine` at the installed binary:
 
