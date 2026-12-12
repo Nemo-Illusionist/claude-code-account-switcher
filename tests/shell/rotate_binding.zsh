@@ -145,6 +145,15 @@ check "an account whose directory is gone is not chosen" "work" \
     "$(_claude_dir_account "$project")"
 mv "$CLAUDE_SWITCH_ACCOUNTS_DIR/.gone" "$CLAUDE_SWITCH_ACCOUNTS_DIR/work-2"
 
+# A reset time that will not parse leaves the figure undatable, and an
+# undatable figure is not a reading: jq's strptime fails the whole cache
+# entry. The Rust side returns Unknown for the same input, so both lose the
+# tie against an account known to be idle.
+seed_usage work 0 "not a timestamp"
+seed_usage work-2 0 "$future"
+check "an unparseable reset time is not a reading" "work-2" \
+    "$(_claude_dir_account "$project")"
+
 # Equal figures resolve to the one bound first, or every prompt would land
 # somewhere else.
 seed_usage work 40 "$future"

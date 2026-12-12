@@ -778,6 +778,36 @@ mod tests {
     }
 
     #[test]
+    fn a_rotating_binding_is_reported_whole_and_saving_one_account_replaces_it() {
+        // The manager reads `account` and sends one name back, so saving
+        // flattens a rotation. That is the same thing a plain `claude-acc
+        // link` does, and `accounts` is there so a manager can at least show
+        // what it is about to collapse.
+        let (c, root) = fixture("rotating");
+        let standard = root.join("standard");
+        let project = root.join("project");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(c.account_path("work-2")).unwrap();
+        c.set_link_accounts(
+            project.to_str().unwrap(),
+            &["work".to_string(), "work-2".to_string()],
+        )
+        .unwrap();
+
+        let seen = bindings(&c, project.to_str()).unwrap();
+        assert_eq!(seen.bindings.len(), 1);
+        assert_eq!(seen.bindings[0].account, "work");
+        assert_eq!(seen.bindings[0].accounts, vec!["work", "work-2"]);
+
+        change_binding(&c, &standard, project.to_str().unwrap(), Some("work-2")).unwrap();
+        assert_eq!(
+            c.get_link_accounts(project.to_str().unwrap()).unwrap(),
+            vec!["work-2".to_string()]
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn bindings_share_cli_inheritance_and_allow_missing_entries_to_be_removed() {
         let (c, root) = fixture("binding");
         let standard = root.join("standard");

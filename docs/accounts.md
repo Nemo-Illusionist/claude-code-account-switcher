@@ -182,7 +182,7 @@ inherits a parent's accounts has no binding of its own, so `link --add` there
 starts a new one with that single account rather than adding to the parent's.
 
 `links` shows every account a directory names, and which one a launch would
-take right now:
+take right now — here after a day's work has gone into `work`:
 
 ```bash
 $ claude-acc links
@@ -216,12 +216,28 @@ than alternating on every prompt. `claude-acc usage` shows what each account
 has left, and `claude-acc links` which one that makes the current pick.
 
 The choice is made when the shell enters the directory — the same moment the
-account is picked for a single binding — and it stands until the shell enters
-it again: a new shell, or a `cd` away and back. (In zsh `cd .` is enough —
-its `chpwd` hook fires on it; the bash integration re-resolves only when the
-working directory actually changes.) So a shell left open all day keeps the
-account it chose on arrival, even after that account's window runs out.
-`claude-acc run <name> …` overrides the choice outright.
+account is picked for a single binding — and in a terminal it stands until the
+shell enters it again: a new shell, or a `cd` away and back. (In zsh `cd .` is
+enough, its `chpwd` hook fires on it; the bash integration re-resolves only
+when the working directory actually changes.) So a terminal left open all day
+keeps the account it chose on arrival, even after that account's window runs
+out.
+
+Two launch paths already pick again at launch instead. The VS Code wrapper
+clears `CLAUDE_CONFIG_DIR` and re-runs `activate` every time, because the
+extension host's environment is whatever the login shell resolved for the home
+directory — see [IDE integration](ide.md). And the `claude` wrapper in `PATH`
+re-derives whenever `CLAUDE_CONFIG_DIR` is empty, which is what the standard
+account looks like: in a binding that includes `default`, a launch whose
+arrival choice was `default` resolves again. Making this uniform — the choice
+at launch everywhere — is a separate change.
+
+`claude-acc run <name> …` overrides the choice outright, on every path.
+
+`claude-acc links`, `status` and `whoami` answer with the account the
+directory would choose **now**, read from the files. In a terminal that
+entered the directory earlier that can differ from the account its next
+`claude` will actually use, since the environment was fixed on arrival.
 
 ### What rotating costs
 
