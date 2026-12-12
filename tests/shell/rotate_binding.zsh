@@ -136,6 +136,15 @@ forget_usage work
 seed_usage work-2 0 "$future"
 check "whichever side it is bound on" "work-2" "$(_claude_dir_account "$project")"
 
+# An account whose directory was deleted by hand would otherwise win every
+# time — nothing is known about it, and unknown counts as free — and then
+# resolve to nothing at launch.
+seed_usage work 70 "$future"
+mv "$CLAUDE_SWITCH_ACCOUNTS_DIR/work-2" "$CLAUDE_SWITCH_ACCOUNTS_DIR/.gone"
+check "an account whose directory is gone is not chosen" "work" \
+    "$(_claude_dir_account "$project")"
+mv "$CLAUDE_SWITCH_ACCOUNTS_DIR/.gone" "$CLAUDE_SWITCH_ACCOUNTS_DIR/work-2"
+
 # Equal figures resolve to the one bound first, or every prompt would land
 # somewhere else.
 seed_usage work 40 "$future"
@@ -197,6 +206,26 @@ work-2" "$(_claude_dir_accounts "$project")"
 print -r -- "$project=a b" > "$CLAUDE_SWITCH_LINKS"
 check "a line with no usable name is no binding" "1" \
     "$(_claude_dir_accounts "$project" >/dev/null 2>&1; print -r -- $?)"
+# And it is not a linked directory either: a prefix match reported it as one
+# and then fell back to the default account, which `status` would present as
+# the directory's own binding.
+check "nor a linked directory" "1" \
+    "$(_claude_find_linked_dir "$project" >/dev/null 2>&1; print -r -- $?)"
+
+print -r -- ""
+print -r -- "when the links file cannot be written:"
+
+# A failed write used to be reported as "nothing to add", which claims the
+# binding was already what was asked for.
+# The accounts went to the Trash in the section above.
+mkdir -p "$CLAUDE_SWITCH_ACCOUNTS_DIR/work" "$CLAUDE_SWITCH_ACCOUNTS_DIR/work-2"
+print -r -- "$project=work" > "$CLAUDE_SWITCH_LINKS"
+chmod 500 "$CLAUDE_SWITCH_DIR"
+out=$(cd "$project" && _claude_acc_link work-2 --add 2>&1)
+rc=$?
+chmod 700 "$CLAUDE_SWITCH_DIR"
+check "it says so" "1" "$(print -r -- "$out" | grep -c 'Could not write')"
+check "and fails" "1" "$rc"
 
 print -r -- ""
 if (( failures )); then

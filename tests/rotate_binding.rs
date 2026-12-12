@@ -231,6 +231,19 @@ fn a_fraction_of_a_percent_does_not_split_the_two_implementations() {
 }
 
 #[test]
+fn a_reset_time_that_will_not_parse_is_not_a_reading() {
+    // An undatable figure cannot be told from a spent window, and the zsh
+    // side cannot date it at all — jq's strptime fails the whole cache
+    // entry. So it counts as nothing known, which loses the tie against an
+    // account known to be idle.
+    let s = Scratch::new("undatable");
+    s.bind("work,work-2");
+    s.seed_usage("work", "0", "not a timestamp");
+    s.seed_usage("work-2", "0", FUTURE);
+    assert_eq!(s.acc(&["whoami"]).trim(), "work-2");
+}
+
+#[test]
 fn an_account_whose_directory_is_gone_is_not_chosen() {
     // Nothing is known about a deleted account, and unknown counts as free,
     // so without a check it would win every time and then resolve to

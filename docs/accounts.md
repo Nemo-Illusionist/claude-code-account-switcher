@@ -220,8 +220,8 @@ account is picked for a single binding — and it stands until the shell enters
 it again: a new shell, or a `cd` away and back. (In zsh `cd .` is enough —
 its `chpwd` hook fires on it; the bash integration re-resolves only when the
 working directory actually changes.) So a shell left open all day keeps the
-account it chose on arrival, even after that account's window runs out. `claude-acc run <name> …` overrides the choice
-outright.
+account it chose on arrival, even after that account's window runs out.
+`claude-acc run <name> …` overrides the choice outright.
 
 ### What rotating costs
 

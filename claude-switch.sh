@@ -654,8 +654,9 @@ _claude_links_set() {
 }
 
 # Add $2 to $1's accounts, keeping the ones already there and their order —
-# order decides ties in `_claude_acc_pick_account`. Returns 1 when it was
-# bound already, so the caller can say so instead of claiming a change.
+# order decides ties in `_claude_acc_pick_account`. Returns 2 when it was
+# bound already, so the caller can say so instead of claiming a change, and
+# 1 when the write itself failed.
 _claude_links_add() {
     local dir="$1" name="$2"
     local -a names
@@ -1110,8 +1111,9 @@ _claude_acc_remove() {
     fi
 
     # Drop this account from every binding. Not `sed "/=$name$/d"`: that
-    # deleted the whole line, which for a directory naming several accounts
-    # would unbind it from the ones that still exist.
+    # matches only a line whose single account is this one, so for a
+    # directory naming several it removed nothing and left the account bound
+    # after its directory was gone.
     _claude_config_locked _claude_links_forget_account "$name"
 
     # To the Trash rather than gone: an account dir holds transcripts,
