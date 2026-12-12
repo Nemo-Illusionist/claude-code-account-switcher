@@ -45,7 +45,19 @@ export type Snapshot = {
   accounts: Account[];
 };
 
-export type Binding = { directory: string; account: string; exists: boolean };
+export type Binding = {
+  directory: string;
+  /** The first account bound to the directory. */
+  account: string;
+  /**
+   * Every account bound to it, in binding order — one element in the
+   * ordinary case. With several, which one a launch uses is decided by how
+   * much of its 5-hour rate limit each has left, so this is a list and not
+   * a choice.
+   */
+  accounts: string[];
+  exists: boolean;
+};
 export type Bindings = {
   bindings: Binding[];
   selected: {

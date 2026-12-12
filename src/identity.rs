@@ -1006,6 +1006,21 @@ fn parse_window(v: Option<&serde_json::Value>) -> Option<UsageWindow> {
     })
 }
 
+/// Whether a window's scheduled reset has already passed, so its recorded
+/// utilization describes a window that is over.
+///
+/// This is what makes a cached reading usable without an age limit: a
+/// reading whose reset is still ahead belongs to the window running now, and
+/// one whose reset has passed is spent — the figure is stale by definition,
+/// and the truthful reading is "empty". A window with no scheduled reset
+/// (`resets_at: None`) cannot be told either way, so it counts as current.
+pub fn window_has_reset(w: &UsageWindow) -> bool {
+    w.resets_at
+        .as_deref()
+        .and_then(seconds_until)
+        .is_some_and(|secs| secs <= 0)
+}
+
 /// Seconds from now until `resets_at`. Returns `None` if the timestamp can't be
 /// parsed; a value `<= 0` means the window has already reset.
 pub fn seconds_until(resets_at: &str) -> Option<i64> {

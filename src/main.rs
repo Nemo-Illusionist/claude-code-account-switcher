@@ -113,7 +113,17 @@ enum Commands {
     /// Reset default to ~/.claude/
     Reset,
     /// Link account to current directory
-    Link { name: String },
+    ///
+    /// Replaces whatever the directory was bound to. `--add` keeps the
+    /// accounts already bound and adds this one, so the directory rotates
+    /// between them: each launch takes whichever has the most of its
+    /// 5-hour rate limit left.
+    Link {
+        name: String,
+        /// Add to the directory's accounts instead of replacing them
+        #[arg(long)]
+        add: bool,
+    },
     /// Unlink current directory
     Unlink,
     /// Show all directory links
@@ -400,7 +410,7 @@ fn main() {
         }
         Some(Commands::Default { name }) => commands::default::run(&config, &i18n, name.as_deref()),
         Some(Commands::Reset) => commands::reset::run(&config, &i18n),
-        Some(Commands::Link { name }) => commands::link::run(&config, &i18n, &name),
+        Some(Commands::Link { name, add }) => commands::link::run(&config, &i18n, &name, add),
         Some(Commands::Unlink) => commands::unlink::run(&config, &i18n),
         Some(Commands::Links) => commands::links::run(&config, &i18n),
         Some(Commands::Status) => commands::status::run(&config, &i18n),
