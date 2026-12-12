@@ -53,9 +53,12 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str) {
     // See identity::snapshot_side_effect_keychain: `claude auth login` can
     // clobber the standard account's own Keychain entries as a side effect
     // even when scoped to acc_dir's CLAUDE_CONFIG_DIR.
-    let keychain_snapshot = identity::snapshot_side_effect_keychain();
+    let keychain_guard = identity::snapshot_side_effect_keychain();
+    if keychain_guard.is_unreadable() {
+        i18n.print(Msg::KeychainGuardUnreadable);
+    }
     let code = super::spawn_claude(build_login_command(Some(&acc_dir)), i18n);
-    identity::restore_side_effect_keychain(keychain_snapshot);
+    identity::restore_side_effect_keychain(keychain_guard);
     if code != 0 {
         std::process::exit(code);
     }

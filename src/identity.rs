@@ -536,24 +536,129 @@ fn side_effect_keychain_services() -> Vec<String> {
 /// entry didn't exist and should be deleted (not just left alone) on restore.
 pub struct KeychainSnapshot(Vec<(String, Option<String>)>);
 
-pub fn snapshot_side_effect_keychain() -> KeychainSnapshot {
-    if !cfg!(target_os = "macos") {
-        return KeychainSnapshot(Vec::new());
-    }
-    let Some(user) = whoami_short() else {
-        return KeychainSnapshot(Vec::new());
-    };
-    let entries = side_effect_keychain_services()
-        .into_iter()
-        .map(|service| {
-            let blob = read_keychain_blob(&service, &user);
-            (service, blob)
-        })
-        .collect();
-    KeychainSnapshot(entries)
+/// One service's state at snapshot time — with "could not tell" kept apart
+/// from "not there".
+///
+/// `security find-generic-password` exits 44 for no such item and 0 when it
+/// found one; checked against the tool rather than recalled. Anything else —
+/// a locked Keychain, a denied access prompt, no `security` on PATH — is
+/// neither of those. Folding it into "absent", as `read_keychain_blob` does
+/// for its own callers, would make the restore *delete* a credential it
+/// never managed to read: a guard meant to keep the standard account signed
+/// in would sign it out instead.
+enum KeychainRead {
+    Present(String),
+    Absent,
+    Unreadable,
 }
 
-pub fn restore_side_effect_keychain(snapshot: KeychainSnapshot) {
+/// `errSecItemNotFound`, as the `security` tool exits with it.
+const SECURITY_ITEM_NOT_FOUND: i32 = 44;
+
+/// What a snapshot attempt came back with.
+pub enum KeychainGuard {
+    /// There is nothing here to protect. Off macOS, or credentials are in
+    /// one shared store — see `snapshot_side_effect_keychain`.
+    NotNeeded,
+    Taken(KeychainSnapshot),
+    /// At least one entry could not be read, so no restore may be attempted:
+    /// it would delete what it could not see. The caller says so and runs the
+    /// flow unguarded, which is the behaviour that predates the guard.
+    Unreadable,
+}
+
+impl KeychainGuard {
+    /// Whether the caller should warn that the flow is running unguarded.
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self, KeychainGuard::Unreadable)
+    }
+}
+
+fn read_keychain_entry(service: &str, user: &str) -> KeychainRead {
+    let Ok(out) = Command::new("security")
+        .args(["find-generic-password", "-s", service, "-a", user, "-w"])
+        .output()
+    else {
+        return KeychainRead::Unreadable;
+    };
+    if out.status.success() {
+        let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        // Empty is absent, the rule `read_keychain_blob` has always applied.
+        return if raw.is_empty() {
+            KeychainRead::Absent
+        } else {
+            KeychainRead::Present(raw)
+        };
+    }
+    match out.status.code() {
+        Some(SECURITY_ITEM_NOT_FOUND) => KeychainRead::Absent,
+        _ => KeychainRead::Unreadable,
+    }
+}
+
+/// Whether a guard is called for at all, with the environment passed in.
+///
+/// `shared_store` is `CLAUDE_SECURESTORAGE_CONFIG_DIR` being set at all.
+/// That variable points every config dir at a single Keychain item, so the
+/// entry the login is *supposed* to write and "the standard account's entry"
+/// become the same item — and restoring it would throw away the credentials
+/// the user just signed in for. `docs/identity.md` already describes that
+/// configuration as one shared credential; the only safe move there is to
+/// leave the Keychain alone.
+fn guard_is_needed(macos: bool, shared_store: bool) -> bool {
+    macos && !shared_store
+}
+
+/// Turn the per-service reads into a guard. One unreadable entry disarms the
+/// whole thing: a partial restore is still a restore of the entries it did
+/// read, and the one it could not is the one that mattered.
+fn plan_guard(reads: Vec<(String, KeychainRead)>) -> KeychainGuard {
+    if reads
+        .iter()
+        .any(|(_, read)| matches!(read, KeychainRead::Unreadable))
+    {
+        return KeychainGuard::Unreadable;
+    }
+    KeychainGuard::Taken(KeychainSnapshot(
+        reads
+            .into_iter()
+            .map(|(service, read)| {
+                let blob = match read {
+                    KeychainRead::Present(blob) => Some(blob),
+                    KeychainRead::Absent | KeychainRead::Unreadable => None,
+                };
+                (service, blob)
+            })
+            .collect(),
+    ))
+}
+
+pub fn snapshot_side_effect_keychain() -> KeychainGuard {
+    if !guard_is_needed(
+        cfg!(target_os = "macos"),
+        securestorage_override().is_some(),
+    ) {
+        return KeychainGuard::NotNeeded;
+    }
+    let Some(user) = whoami_short() else {
+        // Without a user name nothing can be read, and nothing read means
+        // nothing may be put back.
+        return KeychainGuard::Unreadable;
+    };
+    let reads = side_effect_keychain_services()
+        .into_iter()
+        .map(|service| {
+            let read = read_keychain_entry(&service, &user);
+            (service, read)
+        })
+        .collect();
+    plan_guard(reads)
+}
+
+pub fn restore_side_effect_keychain(guard: KeychainGuard) {
+    let KeychainGuard::Taken(snapshot) = guard else {
+        return;
+    };
     let Some(user) = whoami_short() else {
         return;
     };
@@ -1159,6 +1264,81 @@ mod tests {
         assert_eq!(read_keychain_blob(service, &user), None);
     }
 
+    #[test]
+    fn a_shared_credential_store_needs_no_guard() {
+        // Regression: with CLAUDE_SECURESTORAGE_CONFIG_DIR set, every config
+        // dir resolves to one Keychain item (see service_name_for), so the
+        // entry a login is meant to write *is* "the standard account's
+        // entry". Snapshotting and restoring it threw the new credentials
+        // away and said nothing — `run <account> setup-token` became a no-op.
+        assert!(guard_is_needed(true, false));
+        assert!(!guard_is_needed(true, true));
+        // And off macOS there are no Keychain entries to protect at all.
+        assert!(!guard_is_needed(false, false));
+        assert!(!guard_is_needed(false, true));
+    }
+
+    #[test]
+    fn one_unreadable_entry_disarms_the_whole_guard() {
+        // Regression: `security` exits 44 for "no such item" and something
+        // else for a locked Keychain or a denied prompt, but the snapshot
+        // read both as "absent" — and absent means *delete* on restore. A
+        // guard that could not read the standard account's credentials would
+        // therefore destroy them. Here the present entry is readable and the
+        // second is not, which is exactly the mixed case that decides it.
+        let plan = plan_guard(vec![
+            (
+                "svc-a".to_string(),
+                KeychainRead::Present("token".to_string()),
+            ),
+            ("svc-b".to_string(), KeychainRead::Unreadable),
+        ]);
+        assert!(matches!(plan, KeychainGuard::Unreadable));
+        assert!(plan.is_unreadable());
+    }
+
+    #[test]
+    fn present_and_absent_entries_are_both_recorded() {
+        let plan = plan_guard(vec![
+            (
+                "svc-a".to_string(),
+                KeychainRead::Present("token".to_string()),
+            ),
+            ("svc-b".to_string(), KeychainRead::Absent),
+        ]);
+        let KeychainGuard::Taken(snapshot) = plan else {
+            panic!("a readable pair must arm the guard");
+        };
+        // Absent stays `None` so the restore deletes it: the auth flow's own
+        // new entry must not survive as the standard account's.
+        assert_eq!(
+            snapshot.0,
+            vec![
+                ("svc-a".to_string(), Some("token".to_string())),
+                ("svc-b".to_string(), None),
+            ]
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_disarmed_guard_restores_nothing() {
+        // The other half of the unreadable rule: having decided not to
+        // guard, the restore must be inert rather than deleting.
+        let user = whoami_short().expect("whoami should succeed in CI");
+        let service = "claude-acc-test-keychain-guard-disarmed";
+        write_keychain_blob(service, &user, "left-alone").expect("seed write");
+
+        restore_side_effect_keychain(KeychainGuard::Unreadable);
+        restore_side_effect_keychain(KeychainGuard::NotNeeded);
+
+        assert_eq!(
+            read_keychain_blob(service, &user),
+            Some("left-alone".to_string())
+        );
+        delete_keychain_blob(service, &user);
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn keychain_snapshot_restore_roundtrips_absent_and_present_entries() {
@@ -1188,7 +1368,7 @@ mod tests {
         write_keychain_blob(present_service, &user, "clobbered").expect("clobber write");
         write_keychain_blob(absent_service, &user, "clobbered").expect("clobber write");
 
-        restore_side_effect_keychain(snapshot);
+        restore_side_effect_keychain(KeychainGuard::Taken(snapshot));
 
         assert_eq!(
             read_keychain_blob(present_service, &user),

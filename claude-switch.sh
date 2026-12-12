@@ -88,6 +88,7 @@ _claude_msg_en=(
     login_not_found     "Account '%s' not found."
     login_start         "Logging in to '%s'..."
     login_done          "Done."
+    keychain_guard_unreadable "Warning: could not read the standard account's Keychain entries, so this login runs unprotected and may overwrite them. Unlock the Keychain (security unlock-keychain) to get the protection back; if the standard account stops resolving afterwards, run: claude-acc login default"
     remove_usage        "Usage: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Account '%s' not found."
     remove_confirm      "Remove account '%s'? It goes to the Trash, so this is undoable. [y/N] "
@@ -249,6 +250,7 @@ _claude_msg_ru=(
     login_not_found     "Аккаунт '%s' не найден."
     login_start         "Вхожу в '%s'..."
     login_done          "Готово."
+    keychain_guard_unreadable "Внимание: не удалось прочитать записи Keychain стандартного аккаунта, поэтому этот логин выполняется без защиты и может их перезаписать. Разблокируйте Keychain (security unlock-keychain), чтобы защита вернулась; если после этого стандартный аккаунт перестанет определяться — запустите: claude-acc login default"
     remove_usage        "Использование: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Аккаунт '%s' не найден."
     remove_confirm      "Удалить аккаунт '%s'? Он уйдёт в Корзину, это обратимо. [y/N] "
@@ -817,11 +819,14 @@ _claude_acc_add() {
     _msg add_created "$name"
     # A leaked ANTHROPIC_API_KEY etc. can make `claude auth login` skip the
     # OAuth flow entirely, or auth a different identity than acc_dir intends.
+    _claude_acc_keychain_snapshot
+    _claude_acc_keychain_warn_unguarded
     (
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
             CLAUDE_CODE_OAUTH_TOKEN AWS_BEARER_TOKEN_BEDROCK
         CLAUDE_CONFIG_DIR="$acc_dir" claude auth login
     )
+    _claude_acc_keychain_restore
     # Record which account this directory now belongs to, so a later
     # re-login as somebody else is reported rather than silently
     # accepted. Only writes when there is no pin yet.
@@ -867,11 +872,14 @@ _claude_acc_login() {
     _msg login_start "$name"
     # A leaked ANTHROPIC_API_KEY etc. can make `claude auth login` skip the
     # OAuth flow entirely, or auth a different identity than acc_dir intends.
+    _claude_acc_keychain_snapshot
+    _claude_acc_keychain_warn_unguarded
     (
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
             CLAUDE_CODE_OAUTH_TOKEN AWS_BEARER_TOKEN_BEDROCK
         CLAUDE_CONFIG_DIR="$acc_dir" claude auth login
     )
+    _claude_acc_keychain_restore
     # Pins only if this account has none yet: re-logging in to a pinned
     # account must not move the pin, since that swap is the drift it reports.
     _claude_acc_lock_after_login "$name"
@@ -1344,7 +1352,10 @@ _claude_acc_run() {
     # `rc`, not `status`: `status` is a read-only alias for `$?` in zsh.
     local guarded=0 rc=0
     _claude_acc_run_is_auth_flow "${1-}" "${2-}" && guarded=1
-    (( guarded )) && _claude_acc_keychain_snapshot
+    if (( guarded )); then
+        _claude_acc_keychain_snapshot
+        _claude_acc_keychain_warn_unguarded
+    fi
 
     (
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
@@ -2412,22 +2423,49 @@ _claude_acc_side_effect_services() {
 #
 # Empty counts as absent, matching identity::read_keychain_blob. No-op off
 # macOS and without `security`, which leaves the restore a no-op too.
+# Set when the snapshot could not be taken, so the caller can say the flow is
+# running unprotected rather than leave the user to discover it.
+typeset -g __claude_acc_keychain_unreadable=0
 typeset -gA __claude_acc_keychain_snapshot
 _claude_acc_keychain_snapshot() {
     __claude_acc_keychain_snapshot=()
+    __claude_acc_keychain_unreadable=0
     [[ "$(uname -s)" == "Darwin" ]] || return 0
     command -v security >/dev/null 2>&1 || return 0
-    local user service blob
+    # CLAUDE_SECURESTORAGE_CONFIG_DIR points every config dir at a single
+    # Keychain item (see _claude_acc_keychain_service), so the entry this
+    # login is meant to write *is* the standard account's — restoring it
+    # would throw the new credentials away. Leave the Keychain alone.
+    [[ -n "${CLAUDE_SECURESTORAGE_CONFIG_DIR+set}" ]] && return 0
+    local user service blob rc
     user=$(id -un)
     for service in ${(f)"$(_claude_acc_side_effect_services)"}; do
         [[ -n "$service" ]] || continue
         blob=$(security find-generic-password -s "$service" -a "$user" -w 2>/dev/null)
+        rc=$?
+        # 44 is errSecItemNotFound — the entry is genuinely not there. Any
+        # other failure means the Keychain would not answer (locked, or the
+        # access prompt denied), and recording that as "absent" would make
+        # the restore *delete* a credential it never read.
+        if (( rc != 0 && rc != 44 )); then
+            __claude_acc_keychain_snapshot=()
+            __claude_acc_keychain_unreadable=1
+            return 0
+        fi
         if [[ -n "$blob" ]]; then
             __claude_acc_keychain_snapshot[$service]="present:$blob"
         else
             __claude_acc_keychain_snapshot[$service]="absent:"
         fi
     done
+}
+
+# Warn once if the snapshot just taken is not one. Returns non-zero when
+# there was nothing to warn about, so callers can use it as a condition.
+_claude_acc_keychain_warn_unguarded() {
+    (( __claude_acc_keychain_unreadable )) || return 1
+    _msg keychain_guard_unreadable
+    return 0
 }
 
 _claude_acc_keychain_restore() {

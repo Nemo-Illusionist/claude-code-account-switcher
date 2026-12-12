@@ -48,10 +48,21 @@ cat > "$bin/security" <<'SECURITY'
 # add-generic-password -U -s <svc> -a <user> -w <blob>
 # find-generic-password -s <svc> -a <user> -w
 # delete-generic-password -s <svc> -a <user>
+#
+# Two behaviours of the real tool are modelled on purpose, both checked
+# against it rather than assumed:
+#   * without -U, writing over an existing item exits 45 ("The specified
+#     item already exists") and keeps the old value — so a restore that lost
+#     the flag would silently do nothing;
+#   * a read of a missing item exits 44 (errSecItemNotFound), which is a
+#     different answer from a Keychain that will not answer at all.
+# CC_READ_FAIL, when not 44, makes every read fail with it: a locked
+# Keychain, or a denied access prompt.
 action="$1"; shift
-svc=""; blob=""; have_blob=0
+svc=""; blob=""; have_blob=0; update=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        -U) update=1; shift ;;
         -s) svc="$2"; shift 2 ;;
         -a) shift 2 ;;
         -w) if [ "$action" = "add-generic-password" ]; then blob="$2"; have_blob=1; shift 2
@@ -63,8 +74,10 @@ file="$CC_STORE/$(printf '%s' "$svc" | tr ' /' '__')"
 case "$action" in
     add-generic-password)
         [ "$have_blob" = 1 ] || exit 1
+        if [ -f "$file" ] && [ "$update" = 0 ]; then exit 45; fi
         printf '%s' "$blob" > "$file" ;;
     find-generic-password)
+        [ "${CC_READ_FAIL:-44}" = 44 ] || exit "$CC_READ_FAIL"
         [ -f "$file" ] || exit 44
         cat "$file" ;;
     delete-generic-password)
@@ -106,8 +119,15 @@ export PATH="$bin:$PATH"
 
 user=$(id -un)
 legacy='Claude Code-credentials'
-standard_scoped=$(_claude_acc_keychain_service "$HOME/.claude")
-omnisgm_scoped=$(_claude_acc_keychain_service "$CLAUDE_SWITCH_ACCOUNTS_DIR/omnisgm")
+# Derived with the `shasum` CLI, not with `_claude_acc_keychain_service`:
+# an expectation computed by the code under test agrees with a wrong
+# implementation for ever. The derivation itself is pinned against
+# hardcoded digests in tests/shell/keychain_service.zsh.
+scoped() {
+    print -r -- "Claude Code-credentials-$(printf '%s' "$1" | shasum -a 256 | cut -c1-8)"
+}
+standard_scoped=$(scoped "$HOME/.claude")
+omnisgm_scoped=$(scoped "$CLAUDE_SWITCH_ACCOUNTS_DIR/omnisgm")
 
 entry() {
     security find-generic-password -s "$1" -a "$user" -w 2>/dev/null || print -r -- '<absent>'
@@ -175,6 +195,65 @@ security add-generic-password -U -s "$legacy" -a "$user" -w 'logged-in-meanwhile
 _claude_acc_run omnisgm auth status >/dev/null 2>&1
 check "auth status is a read, not a flow to guard" "logged-in-meanwhile" \
     "$(entry "$legacy")"
+
+print -r -- ""
+print -r -- "auth logout, and the restore's own flags:"
+
+seed
+_claude_acc_run omnisgm auth logout >/dev/null 2>&1
+check "logout is guarded like login" "standard-token" "$(entry "$legacy")"
+# The restore writes with `-U`; without it the stub (like the real tool)
+# exits 45 and keeps the clobbered value, which is what the check above
+# would then show.
+
+print -r -- ""
+print -r -- "a Keychain that will not answer:"
+
+# `security` exits 44 for "no such item" and something else when it cannot
+# answer — locked, or the access prompt denied. Reading both as "absent"
+# made the restore *delete*: a guard meant to keep the standard account
+# signed in signed it out instead.
+seed
+out=$(CC_READ_FAIL=51 _claude_acc_run omnisgm setup-token 2>&1)
+check "the entry is not deleted" "1" \
+    "$([[ "$(entry "$legacy")" != '<absent>' ]] && print -r -- 1 || print -r -- 0)"
+check "and the run says it went unprotected" "1" \
+    "$(print -r -- "$out" | grep -c 'could not read the standard')"
+
+print -r -- ""
+print -r -- "one shared credential store:"
+
+# CLAUDE_SECURESTORAGE_CONFIG_DIR points every config dir at a single item,
+# so the entry the login writes *is* the standard account's. Restoring it
+# threw the fresh credentials away, silently.
+seed
+(
+    export CLAUDE_SECURESTORAGE_CONFIG_DIR=''
+    _claude_acc_run omnisgm setup-token >/dev/null 2>&1
+)
+check "the new credentials survive" "new-account-token" "$(entry "$legacy")"
+
+print -r -- ""
+print -r -- "off macOS:"
+
+# No Keychain to protect, so no snapshot and no restore — the collateral
+# write simply stands, as it does on Linux today.
+seed
+uname() { print -r -- 'Linux' }
+_claude_acc_run omnisgm setup-token >/dev/null 2>&1
+check "nothing is snapshotted or restored" "new-account-token" "$(entry "$legacy")"
+uname() { print -r -- 'Darwin' }
+
+print -r -- ""
+print -r -- "an empty entry:"
+
+# An entry that reads back empty counts as absent on both sides
+# (identity::read_keychain_entry and the snapshot here), so the restore
+# deletes rather than writing an empty credential back.
+seed
+: > "$store/$(printf '%s' "$legacy" | tr ' /' '__')"
+_claude_acc_run omnisgm setup-token >/dev/null 2>&1
+check "empty counts as absent, so it is removed again" "<absent>" "$(entry "$legacy")"
 
 print -r -- ""
 if (( failures )); then

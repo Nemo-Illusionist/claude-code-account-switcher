@@ -135,7 +135,13 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str, args: &[String]) {
     // why that branch returned above without coming through here.
     let code = spawn_bracketed(
         starts_an_auth_flow(args),
-        identity::snapshot_side_effect_keychain,
+        || {
+            let guard = identity::snapshot_side_effect_keychain();
+            if guard.is_unreadable() {
+                i18n.print(Msg::KeychainGuardUnreadable);
+            }
+            guard
+        },
         || super::spawn_claude(built, i18n),
         identity::restore_side_effect_keychain,
     );
