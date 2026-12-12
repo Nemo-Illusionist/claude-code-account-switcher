@@ -142,6 +142,17 @@ fn chrome_off(
 }
 
 pub fn run(config: &AppConfig, i18n: &I18n, json: bool) -> i32 {
+    // Windows: two things that break the tool before any account is read.
+    #[cfg(windows)]
+    if !json {
+        if crate::windows_helpers::execution_policy_allows_profile() == Some(false) {
+            eprintln!("{}", i18n.msg(Msg::WindowsExecutionPolicyBlocked));
+        }
+        if crate::windows_helpers::claude_is_store_alias() {
+            eprintln!("{}", i18n.msg(Msg::WindowsClaudeIsStoreAlias));
+        }
+    }
+
     let read = match config.read_accounts_dir() {
         Ok(v) => v,
         Err(_) => return 1,
