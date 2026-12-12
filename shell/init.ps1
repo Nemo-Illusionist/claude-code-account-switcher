@@ -66,6 +66,7 @@ Register-ArgumentCompleter -CommandName claude-acc -ScriptBlock {
             'sessions'   { $candidates = @('--all') }
             'doctor'     { $candidates = @('--json') }
             'chrome'     { $candidates = @('--on','--off') }
+            'link'       { $candidates = @('--add') }
             'update'     { $candidates = @('--check','--version') }
             'session'    { $candidates = @('--to','--from','--force','-f') }
             'clone-settings' { $candidates = @('--from') }
