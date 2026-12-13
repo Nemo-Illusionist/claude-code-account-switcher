@@ -75,3 +75,7 @@ jobs:
               exit 1
           }
           Write-Output "shell/init.ps1 parses cleanly"
+
+      - name: PowerShell behaviour test
+        shell: pwsh
+        run: . ./tests/shell/pwsh_activate.ps1
