@@ -76,7 +76,14 @@ export const sample: {
     ],
   },
   bindings: {
-    bindings: [{ directory: "/Projects", account: "work", exists: true }],
+    bindings: [
+      {
+        directory: "/Projects",
+        account: "work",
+        accounts: ["work", "work-2"],
+        exists: true,
+      },
+    ],
     selected: {
       directory: "/Projects/nested",
       account: "work",

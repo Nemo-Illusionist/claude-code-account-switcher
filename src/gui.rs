@@ -165,7 +165,14 @@ impl Snapshot {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Binding {
     pub directory: String,
+    /// The first account bound to the directory. Kept as its own field so a
+    /// consumer written before directories could name several still shows a
+    /// name rather than nothing.
     pub account: String,
+    /// Every account bound to it, in binding order — one element in the
+    /// ordinary case. With several, which one a launch uses is decided by
+    /// how much quota each has left, so this is a list and not a choice.
+    pub accounts: Vec<String>,
     pub exists: bool,
 }
 
@@ -516,10 +523,11 @@ pub fn bindings(config: &AppConfig, selected: Option<&str>) -> Result<Bindings, 
     Ok(Bindings {
         bindings: links
             .into_iter()
-            .map(|(directory, account)| Binding {
+            .map(|(directory, accounts)| Binding {
                 exists: Path::new(&directory).is_dir(),
                 directory,
-                account,
+                account: accounts.first().cloned().unwrap_or_default(),
+                accounts,
             })
             .collect(),
         selected: selected.map(|p| Selection {
@@ -576,6 +584,15 @@ pub fn change_default(config: &AppConfig, standard: &Path, name: &str) -> Result
     .map_err(|_| GuiError::StorageWriteFailed)
 }
 
+/// Bind `directory` to `account`, or remove its binding with `None`.
+///
+/// This **replaces** the binding, so saving a directory that rotates between
+/// several accounts leaves it with the one account saved. That mirrors the
+/// CLI's plain `claude-acc link`, and it is what a manager reading only
+/// `Binding::account` would mean by saving; the full list is in
+/// `Binding::accounts`, and `claude-acc link <name> --add` is how a rotation
+/// is extended. A manager that wants to keep one needs to send every name
+/// it was given, which this signature cannot express yet.
 pub fn change_binding(
     config: &AppConfig,
     standard: &Path,
@@ -793,6 +810,36 @@ mod tests {
         assert_eq!(flags, [false, true]);
         assert_eq!(s.accounts[1].usage, before);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_rotating_binding_is_reported_whole_and_saving_one_account_replaces_it() {
+        // The manager reads `account` and sends one name back, so saving
+        // flattens a rotation. That is the same thing a plain `claude-acc
+        // link` does, and `accounts` is there so a manager can at least show
+        // what it is about to collapse.
+        let (c, root) = fixture("rotating");
+        let standard = root.join("standard");
+        let project = root.join("project");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(c.account_path("work-2")).unwrap();
+        c.set_link_accounts(
+            project.to_str().unwrap(),
+            &["work".to_string(), "work-2".to_string()],
+        )
+        .unwrap();
+
+        let seen = bindings(&c, project.to_str()).unwrap();
+        assert_eq!(seen.bindings.len(), 1);
+        assert_eq!(seen.bindings[0].account, "work");
+        assert_eq!(seen.bindings[0].accounts, vec!["work", "work-2"]);
+
+        change_binding(&c, &standard, project.to_str().unwrap(), Some("work-2")).unwrap();
+        assert_eq!(
+            c.get_link_accounts(project.to_str().unwrap()).unwrap(),
+            vec!["work-2".to_string()]
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1082,6 +1129,7 @@ mod tests {
             bindings: vec![Binding {
                 directory: "/Projects".into(),
                 account: "work".into(),
+                accounts: vec!["work".into(), "work-2".into()],
                 exists: true,
             }],
             selected: Some(Selection {

@@ -68,9 +68,14 @@ pub fn run(config: &AppConfig, i18n: &I18n, name: &str, seed_from_default: bool)
     // entries as a side effect, even though this login is scoped to
     // acc_dir's CLAUDE_CONFIG_DIR — snapshot/restore undoes that collateral.
     // See identity::snapshot_side_effect_keychain for why.
-    let keychain_snapshot = identity::snapshot_side_effect_keychain();
+    let keychain_guard = identity::snapshot_side_effect_keychain();
+    if keychain_guard.is_unreadable() {
+        i18n.print(Msg::KeychainGuardUnreadable);
+    }
     let code = super::spawn_claude(build_login_command(&acc_dir), i18n);
-    identity::restore_side_effect_keychain(keychain_snapshot);
+    if !identity::restore_side_effect_keychain(keychain_guard) {
+        i18n.print(Msg::KeychainRestoreFailed);
+    }
 
     // The account directory stays — it may already be seeded, and `login` is
     // the natural retry. What must not stay is the success banner: printing
