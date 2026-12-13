@@ -924,7 +924,7 @@ mod tests {
         assert_eq!(c.get_default().unwrap(), None);
         assert_eq!(
             c.all_links().unwrap(),
-            vec![("/p/other".to_string(), "other".to_string())]
+            vec![("/p/other".to_string(), vec!["other".to_string()])]
         );
         fs::remove_dir_all(root).unwrap();
     }
