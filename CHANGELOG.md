@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.26.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.25.0...v0.26.0) (2026-12-13)
+
+
+### Features
+
+* add the manager's Tauri shell, menu bar and macOS Terminal launcher ([#173](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/173)) ([0e12328](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/0e12328ca1730a3a11e1990e0c854b3e9ba23519))
+* move a managed account to the Trash from the manager ([#179](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/179)) ([2b08be6](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/2b08be602f93fdfe5585dabf9af907f06e93e618))
+
+
+### Documentation
+
+* document Claude Accounts, and check it in CI on every pull request ([#174](https://github.com/Nemo-Illusionist/claude-code-account-switcher/issues/174)) ([e88a1fd](https://github.com/Nemo-Illusionist/claude-code-account-switcher/commit/e88a1fd35a9b20d1d7779325515b42c1ffc726ce))
+
 ## [0.25.0](https://github.com/Nemo-Illusionist/claude-code-account-switcher/compare/v0.24.0...v0.25.0) (2026-12-12)
 
 
