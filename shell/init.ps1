@@ -10,11 +10,69 @@ if ($env:PATH -notlike "*$__claude_acc_bin_dir*") {
 
 function __claude_acc_activate {
     Invoke-Expression (& '__CLAUDE_ACC_BIN__' activate --shell powershell)
+    $global:__claude_acc_activated_dir = $env:CLAUDE_CONFIG_DIR
 }
 
-# Hook on directory change
-$ExecutionContext.SessionState.InvokeCommand.LocationChangedAction = {
-    __claude_acc_activate
+# Re-derive from `prompt`, for shells whose InvokeCommand has no
+# LocationChangedAction. `prompt` runs before each command line is read, so a
+# directory changed by `cd`, by a script or by `Push-Location` is picked up
+# before the next command — one check of a string per prompt.
+#
+# The previous prompt is kept and called, so a customised one survives, and
+# the hook installs once: loading the profile twice would otherwise capture
+# our own prompt as the previous one and call it for ever.
+function global:__claude_acc_install_prompt_hook {
+    if ($global:__claude_acc_prompt_hooked) { return }
+    $previous = (Get-Command prompt -CommandType Function -ErrorAction SilentlyContinue).ScriptBlock
+    if (-not $previous) {
+        $previous = { "PS $($ExecutionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) " }
+    }
+    $global:__claude_acc_prev_prompt = $previous
+    $global:__claude_acc_prev_dir = $PWD.Path
+    $global:__claude_acc_prompt_hooked = $true
+    function global:prompt {
+        if ($PWD.Path -cne $global:__claude_acc_prev_dir) {
+            $global:__claude_acc_prev_dir = $PWD.Path
+            __claude_acc_activate
+        }
+        & $global:__claude_acc_prev_prompt
+    }
+}
+
+# Hook on directory change, whichever way this shell can do it. Takes the
+# capability as a parameter so both branches can be driven on either shell:
+# the one that matters runs where it cannot be reached.
+function global:__claude_acc_install_cd_hook([bool]$hasLocationHook) {
+    if ($hasLocationHook) {
+        $ExecutionContext.SessionState.InvokeCommand.LocationChangedAction = {
+            __claude_acc_activate
+        }
+    } else {
+        __claude_acc_install_prompt_hook
+    }
+}
+
+# Feature-detected, not version-gated: Windows PowerShell 5.1 has no
+# LocationChangedAction on InvokeCommand at all, and assigning it throws
+# "The property 'LocationChangedAction' cannot be found on this object" —
+# which, in a profile, is a wall of red at every shell start, and the rest of
+# the integration loads around it. The question that matters is whether this
+# runspace has the hook, not which version is running.
+$__claude_acc_invoke = $ExecutionContext.SessionState.InvokeCommand
+__claude_acc_install_cd_hook ($__claude_acc_invoke.PSObject.Properties.Match('LocationChangedAction').Count -gt 0)
+
+# Windows has no PATH wrapper for `claude`, so re-derive here: a link or default
+# changed since this shell last activated must reach the next launch. A lookup
+# hook rather than a `claude` function, which would drop `--` from its arguments.
+# A value that differs from what we set was set by hand, and is left alone.
+# Feature-detected for the same reason as the hook above.
+if ($__claude_acc_invoke.PSObject.Properties.Match('PreCommandLookupAction').Count) {
+    $__claude_acc_invoke.PreCommandLookupAction = {
+        param($name)
+        if ($name -in 'claude', 'claude.exe' -and $env:CLAUDE_CONFIG_DIR -ceq $global:__claude_acc_activated_dir) {
+            __claude_acc_activate
+        }
+    }
 }
 
 # Activate for current directory on shell startup
@@ -54,6 +112,7 @@ Register-ArgumentCompleter -CommandName claude-acc -ScriptBlock {
             'sessions'   { $candidates = @('--all') }
             'doctor'     { $candidates = @('--json') }
             'chrome'     { $candidates = @('--on','--off') }
+            'link'       { $candidates = @('--add') }
             'update'     { $candidates = @('--check','--version') }
             'session'    { $candidates = @('--to','--from','--force','-f') }
             'clone-settings' { $candidates = @('--from') }

@@ -60,7 +60,7 @@ _claude_msg_en=(
     help_remove         "Remove account (to the Trash; --purge deletes outright)"
     help_default        "Show/set default account"
     help_reset          "Reset default to ~/.claude/"
-    help_link           "Link account to current directory"
+    help_link           "Link account to current directory (--add: rotate between several)"
     help_unlink         "Unlink current directory"
     help_links          "Show all directory links"
     help_status         "Current account and context"
@@ -88,6 +88,14 @@ _claude_msg_en=(
     login_not_found     "Account '%s' not found."
     login_start         "Logging in to '%s'..."
     login_done          "Done."
+    link_already_added  "Already bound to '%s'; nothing to add."
+    link_added          "%s + account '%s'"
+    link_write_failed   "Could not write the links file."
+    links_chosen        "(now: %s)"
+    link_rotation_warning "This directory now rotates between %s: each launch takes whichever has the most of its 5-hour rate limit left.
+  Worth knowing: sessions, settings and MCP servers belong to the account they were made under, so \`claude --continue\` and \`--resume\` see only the history of the account chosen this time. \`claude-acc sessions\` lists them across accounts, and \`claude-acc session copy <id> --to <account>\` brings one over."
+    keychain_guard_unreadable "Warning: could not read the standard account's Keychain entries, so this command runs unprotected and may overwrite them. Unlock the Keychain (security unlock-keychain) to get the protection back; if the standard account stops resolving afterwards, run: claude-acc login default"
+    keychain_restore_failed "Warning: could not restore the standard account's Keychain entries, so they may now hold this login's credentials. Run: claude-acc login default"
     remove_usage        "Usage: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Account '%s' not found."
     remove_confirm      "Remove account '%s'? It goes to the Trash, so this is undoable. [y/N] "
@@ -100,8 +108,8 @@ _claude_msg_en=(
     default_not_found   "Account '%s' not found. Available:"
     default_set         "Default account: %s"
     reset_done          "Reset to ~/.claude/"
-    link_usage          "Usage: claude-acc link <name>"
-    link_desc           "Links account to the current directory."
+    link_usage          "Usage: claude-acc link [--add] <name>"
+    link_desc           "Links account to the current directory. --add keeps the accounts already bound, so the directory rotates between them."
     link_not_found      "Account '%s' not found. Available:"
     link_done           "%s → account '%s'"
     link_done_default   "%s → ~/.claude/ (default)"
@@ -221,7 +229,7 @@ _claude_msg_ru=(
     help_remove         "Удалить аккаунт (в Корзину; --purge — насовсем)"
     help_default        "Показать/задать дефолтный аккаунт"
     help_reset          "Сбросить дефолт на ~/.claude/"
-    help_link           "Привязать аккаунт к текущей директории"
+    help_link           "Привязать аккаунт к текущей директории (--add: чередовать несколько)"
     help_unlink         "Убрать привязку с текущей директории"
     help_links          "Показать все привязки директорий"
     help_status         "Текущий аккаунт и контекст"
@@ -249,6 +257,14 @@ _claude_msg_ru=(
     login_not_found     "Аккаунт '%s' не найден."
     login_start         "Вхожу в '%s'..."
     login_done          "Готово."
+    link_already_added  "Уже привязана к '%s' — добавлять нечего."
+    link_added          "%s + аккаунт '%s'"
+    link_write_failed   "Не удалось записать файл привязок."
+    links_chosen        "(сейчас: %s)"
+    link_rotation_warning "Эта директория теперь чередует %s: каждый запуск берёт тот аккаунт, у которого больше осталось от 5-часового лимита.
+  Что стоит знать: сессии, настройки и MCP-серверы принадлежат тому аккаунту, под которым были созданы, поэтому \`claude --continue\` и \`--resume\` видят историю только выбранного в этот раз аккаунта. \`claude-acc sessions\` показывает их по всем аккаунтам, а \`claude-acc session copy <id> --to <аккаунт>\` переносит нужную."
+    keychain_guard_unreadable "Внимание: не удалось прочитать записи Keychain стандартного аккаунта, поэтому эта команда выполняется без защиты и может их перезаписать. Разблокируйте Keychain (security unlock-keychain), чтобы защита вернулась; если после этого стандартный аккаунт перестанет определяться — запустите: claude-acc login default"
+    keychain_restore_failed "Внимание: не удалось вернуть записи Keychain стандартного аккаунта — возможно, в них теперь лежат учётные данные этого логина. Запустите: claude-acc login default"
     remove_usage        "Использование: claude-acc remove [-f] [--purge] <name>"
     remove_not_found    "Аккаунт '%s' не найден."
     remove_confirm      "Удалить аккаунт '%s'? Он уйдёт в Корзину, это обратимо. [y/N] "
@@ -261,8 +277,8 @@ _claude_msg_ru=(
     default_not_found   "Аккаунт '%s' не найден. Доступные:"
     default_set         "Аккаунт по умолчанию: %s"
     reset_done          "Сброшено на ~/.claude/"
-    link_usage          "Использование: claude-acc link <name>"
-    link_desc           "Привязывает аккаунт к текущей директории."
+    link_usage          "Использование: claude-acc link [--add] <name>"
+    link_desc           "Привязывает аккаунт к текущей директории. --add сохраняет уже привязанные, и тогда директория чередует их."
     link_not_found      "Аккаунт '%s' не найден. Доступные:"
     link_done           "%s → аккаунт '%s'"
     link_done_default   "%s → ~/.claude/ (default)"
@@ -637,23 +653,173 @@ _claude_links_set() {
     _claude_links_remove_dir "$1" && echo "${1}=${2}" >> "$CLAUDE_SWITCH_LINKS"
 }
 
+# Add $2 to $1's accounts, keeping the ones already there and their order —
+# order decides ties in `_claude_acc_pick_account`. Returns 2 when it was
+# bound already, so the caller can say so instead of claiming a change, and
+# 1 when the write itself failed.
+_claude_links_add() {
+    local dir="$1" name="$2"
+    local -a names
+    names=("${(@f)$(_claude_dir_accounts "$dir")}")
+    [[ -z "${names[1]-}" ]] && names=()
+    # 2 means "already there", 1 means the write failed — reporting a failed
+    # mktemp as "nothing to add" would claim the binding was already right.
+    if (( ${names[(Ie)$name]} )); then
+        return 2
+    fi
+    names+=("$name")
+    _claude_links_remove_dir "$dir" &&
+        echo "${dir}=${(j:,:)names}" >> "$CLAUDE_SWITCH_LINKS"
+}
+
+# Drop $1 from every binding, keeping the other accounts of a directory that
+# names several. A directory left with none loses its line: the file never
+# holds a directory bound to nothing.
+_claude_links_forget_account() {
+    local name="$1" tmpfile line dir raw rest
+    [[ -z "$name" || ! -f "$CLAUDE_SWITCH_LINKS" ]] && return 0
+    local -a names
+    tmpfile=$(mktemp "$CLAUDE_SWITCH_DIR/.links.XXXXXX") || return 1
+    while IFS= read -r line; do
+        dir="${line%%=*}"
+        raw="${line#*=}"
+        if [[ "$line" != *=* || -z "$dir" ]]; then
+            printf '%s\n' "$line"
+            continue
+        fi
+        names=()
+        for rest in ${(s:,:)raw}; do
+            rest=$(_claude_acc_trim "$rest")
+            [[ -z "$rest" || "$rest" == "$name" ]] && continue
+            names+=("$rest")
+        done
+        (( ${#names} )) && printf '%s\n' "${dir}=${(j:,:)names}"
+    done < "$CLAUDE_SWITCH_LINKS" > "$tmpfile"
+    mv "$tmpfile" "$CLAUDE_SWITCH_LINKS"
+}
+
 # --- Read configured default account ---
 _claude_default_account() {
     grep '^default=' "$CLAUDE_SWITCH_CONFIG" 2>/dev/null | cut -d= -f2
 }
 
-# --- Look up account for a directory (exact match) ---
-_claude_dir_account() {
+# Strip leading and trailing whitespace. `${v## }` removes a single space,
+# which left `dir=work,  work-2` dropping work-2 as an invalid name while the
+# Rust side kept it.
+_claude_acc_trim() {
+    local v="$1"
+    v="${v#"${v%%[![:space:]]*}"}"
+    v="${v%"${v##*[![:space:]]}"}"
+    print -r -- "$v"
+}
+
+# --- Look up the accounts bound to a directory (exact match) ---
+#
+# A line is `dir=account` or `dir=account,account,…`. The comma is safe as
+# the separator because `_claude_validate_name` admits only [A-Za-z0-9_-],
+# so no account name can hold one; a name that somehow does is dropped here
+# rather than silently becoming two. Prints one name per line.
+_claude_dir_accounts() {
     local dir="$1"
     [[ -z "$dir" || ! -f "$CLAUDE_SWITCH_LINKS" ]] && return 1
-    local line
+    local line raw name
+    local -a names
     while IFS= read -r line; do
         if [[ "$line" == "${dir}="* ]]; then
-            echo "${line#*=}"
+            raw="${line#*=}"
+            names=()
+            for name in ${(s:,:)raw}; do
+                name=$(_claude_acc_trim "$name")
+                [[ -z "$name" ]] && continue
+                [[ "$name" == "default" ]] || _claude_acc_name_ok "$name" || continue
+                (( ${names[(Ie)$name]} )) && continue
+                names+=("$name")
+            done
+            (( ${#names} )) || return 1
+            print -rl -- "${names[@]}"
             return 0
         fi
     done < "$CLAUDE_SWITCH_LINKS"
     return 1
+}
+
+# How much of one account's 5-hour window is spent, as far as anything can be
+# known without the network: "<used> <known>", where known is 0 when there is
+# no usable reading. Mirrors resolve::remaining in the Rust CLI.
+#
+# `_claude_acc_usage_cached` is the reader, and it already refuses a reading
+# whose `accountUuid` does not match the account signed in there. Its 5h line
+# carries the percentage and the seconds until reset; a reset that has already
+# passed means the figure describes a window that is over, so the truthful
+# reading is "empty" rather than whatever was recorded.
+_claude_acc_account_used() {
+    local name="$1" cj out line key pct remain
+    if [[ "$name" == "default" ]]; then
+        cj=$(_claude_acc_config_json_for "$(_claude_acc_default_token_dir)")
+    else
+        cj=$(_claude_acc_config_json_for "$CLAUDE_SWITCH_ACCOUNTS_DIR/$name")
+    fi
+    out=$(_claude_acc_usage_cached "$cj" 2>/dev/null) || { print -r -- "0 0"; return }
+    # First line is the age; the window lines follow.
+    while IFS=$'\t' read -r key pct remain; do
+        [[ "$key" == "5h" ]] || continue
+        if [[ -n "$remain" ]] && (( remain <= 0 )); then
+            print -r -- "0 1"
+        else
+            print -r -- "${pct:-0} 1"
+        fi
+        return
+    done <<< "$out"
+    print -r -- "0 0"
+}
+
+# Pick one of several accounts bound to the same directory: least used wins,
+# an account nothing is known about counts as empty but loses every tie, and
+# an exact tie goes to the one bound first. Mirrors resolve::pick — see its
+# doc comment for why unknown counts as free rather than as full.
+_claude_acc_pick_account() {
+    (( $# )) || return 1
+    if (( $# == 1 )); then
+        print -r -- "$1"
+        return 0
+    fi
+    local name info used known rank
+    local -a considered
+    # An account whose directory was deleted by hand would otherwise win
+    # every time: nothing is known about it, and unknown counts as free.
+    for name in "$@"; do
+        [[ "$name" == "default" || -d "$CLAUDE_SWITCH_ACCOUNTS_DIR/$name" ]] &&
+            considered+=("$name")
+    done
+    (( ${#considered} )) || considered=("$@")
+    local best="" best_used=1000 best_rank=2
+    for name in "${considered[@]}"; do
+        info=$(_claude_acc_account_used "$name")
+        used="${info%% *}"
+        known="${info##* }"
+        [[ "$used" == <-> ]] || used=0
+        (( used > 100 )) && used=100
+        (( used < 0 )) && used=0
+        rank=1
+        (( known )) && rank=0
+        if (( used < best_used || ( used == best_used && rank < best_rank ) )); then
+            best="$name"
+            best_used=$used
+            best_rank=$rank
+        fi
+    done
+    print -r -- "$best"
+}
+
+# The one account a launch in this directory should use. With several bound,
+# that is whichever has the most of its 5-hour window left — see
+# `_claude_acc_pick_account`.
+_claude_dir_account() {
+    local -a names
+    names=("${(@f)$(_claude_dir_accounts "$1")}")
+    (( ${#names} )) || return 1
+    [[ -n "${names[1]}" ]] || return 1
+    _claude_acc_pick_account "${names[@]}"
 }
 
 # --- Resolve account by walking up the directory tree ---
@@ -678,7 +844,11 @@ _claude_find_linked_dir() {
     local dir="${1:-$PWD}"
 
     while [[ "$dir" != "/" && -n "$dir" ]]; do
-        if _claude_links_has_dir "$dir"; then
+        # Not `_claude_links_has_dir`: that matches the line by prefix, so a
+        # hand-written `dir=a b` would report the directory as linked and
+        # then resolve to the default account. `resolve::find_linked_dir`
+        # requires a usable name, and so does this.
+        if _claude_dir_accounts "$dir" >/dev/null 2>&1; then
             echo "$dir"
             return 0
         fi
@@ -734,7 +904,7 @@ _claude_acc_help() {
     echo "  claude-acc remove <name>     $(_msg help_remove)"
     echo "  claude-acc default [name]    $(_msg help_default)"
     echo "  claude-acc reset             $(_msg help_reset)"
-    echo "  claude-acc link <name>       $(_msg help_link)"
+    echo "  claude-acc link [--add] <n>  $(_msg help_link)"
     echo "  claude-acc unlink            $(_msg help_unlink)"
     echo "  claude-acc links             $(_msg help_links)"
     echo "  claude-acc status            $(_msg help_status)"
@@ -817,11 +987,14 @@ _claude_acc_add() {
     _msg add_created "$name"
     # A leaked ANTHROPIC_API_KEY etc. can make `claude auth login` skip the
     # OAuth flow entirely, or auth a different identity than acc_dir intends.
+    _claude_acc_keychain_snapshot
+    _claude_acc_keychain_warn_unguarded
     (
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
             CLAUDE_CODE_OAUTH_TOKEN AWS_BEARER_TOKEN_BEDROCK
         CLAUDE_CONFIG_DIR="$acc_dir" claude auth login
     )
+    _claude_acc_keychain_restore
     # Record which account this directory now belongs to, so a later
     # re-login as somebody else is reported rather than silently
     # accepted. Only writes when there is no pin yet.
@@ -867,11 +1040,14 @@ _claude_acc_login() {
     _msg login_start "$name"
     # A leaked ANTHROPIC_API_KEY etc. can make `claude auth login` skip the
     # OAuth flow entirely, or auth a different identity than acc_dir intends.
+    _claude_acc_keychain_snapshot
+    _claude_acc_keychain_warn_unguarded
     (
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
             CLAUDE_CODE_OAUTH_TOKEN AWS_BEARER_TOKEN_BEDROCK
         CLAUDE_CONFIG_DIR="$acc_dir" claude auth login
     )
+    _claude_acc_keychain_restore
     # Pins only if this account has none yet: re-logging in to a pinned
     # account must not move the pin, since that swap is the drift it reports.
     _claude_acc_lock_after_login "$name"
@@ -934,8 +1110,11 @@ _claude_acc_remove() {
         _claude_config_locked sed -i '' "s/^default=.*/default=/" "$CLAUDE_SWITCH_CONFIG"
     fi
 
-    # Drop links pointing at this account
-    _claude_config_locked sed -i '' "/=$name$/d" "$CLAUDE_SWITCH_LINKS"
+    # Drop this account from every binding. Not `sed "/=$name$/d"`: that
+    # matches only a line whose single account is this one, so for a
+    # directory naming several it removed nothing and left the account bound
+    # after its directory was gone.
+    _claude_config_locked _claude_links_forget_account "$name"
 
     # To the Trash rather than gone: an account dir holds transcripts,
     # settings and plugins that exist nowhere else, so getting this wrong
@@ -1022,7 +1201,12 @@ _claude_acc_default() {
 }
 
 _claude_acc_link() {
-    local name="${1:-}"
+    local add=0 a
+    local -a pos
+    for a in "$@"; do
+        if [[ "$a" == "--add" ]]; then add=1; else pos+=("$a"); fi
+    done
+    local name="${pos[1]:-}"
     if [[ -z "$name" ]]; then
         _msg link_usage
         _msg link_desc
@@ -1041,11 +1225,35 @@ _claude_acc_link() {
 
     local dir="$PWD"
 
-    _claude_config_locked _claude_links_set "$dir" "$name"
-    if [[ "$name" == "default" ]]; then
+    if (( add )); then
+        _claude_config_locked _claude_links_add "$dir" "$name"
+        local add_rc=$?
+        if (( add_rc == 2 )); then
+            _msg link_already_added "$name"
+            return 0
+        elif (( add_rc != 0 )); then
+            _msg link_write_failed
+            return 1
+        fi
+    else
+        _claude_config_locked _claude_links_set "$dir" "$name"
+    fi
+    if (( add )); then
+        # Not link_done: `dir → account` reads as "this is the account now",
+        # which is what a plain `link` means and an `--add` does not.
+        _msg link_added "$(basename "$dir")" "$name"
+    elif [[ "$name" == "default" ]]; then
         _msg link_done_default "$(basename "$dir")"
     else
         _msg link_done "$(basename "$dir")" "$name"
+    fi
+    # A directory bound to several accounts behaves differently from one
+    # bound to one, in a way nobody would guess from the command: a
+    # conversation's history lives in the account it was started under.
+    local -a bound
+    bound=("${(@f)$(_claude_dir_accounts "$dir")}")
+    if (( ${#bound} > 1 )); then
+        _msg link_rotation_warning "${(j:, :)bound}"
     fi
     _claude_activate
 }
@@ -1074,14 +1282,22 @@ _claude_acc_links() {
     local active_dir
     active_dir=$(_claude_find_linked_dir)
 
-    sort "$CLAUDE_SWITCH_LINKS" | while IFS='=' read -r dir account; do
-        [[ -z "$dir" || -z "$account" ]] && continue
+    local dir raw line chosen
+    local -a bound
+    sort "$CLAUDE_SWITCH_LINKS" | while IFS='=' read -r dir raw; do
+        [[ -z "$dir" || -z "$raw" ]] && continue
+        bound=("${(@f)$(_claude_dir_accounts "$dir")}")
+        [[ -z "${bound[1]-}" ]] && continue
         local display_dir="${dir/#$HOME/~}"
-        if [[ "$dir" == "$active_dir" ]]; then
-            echo "  $display_dir → $account  $(_msg links_active)"
-        else
-            echo "  $display_dir → $account"
+        line="  $display_dir → ${(j:, :)bound}"
+        # With several bound, the list alone does not say which one a launch
+        # would take — that depends on how much quota each has left now.
+        if (( ${#bound} > 1 )); then
+            chosen=$(_claude_acc_pick_account "${bound[@]}")
+            [[ -n "$chosen" ]] && line+="  $(_msg links_chosen "$chosen")"
         fi
+        [[ "$dir" == "$active_dir" ]] && line+="  $(_msg links_active)"
+        echo "$line"
     done
 }
 
@@ -1339,11 +1555,43 @@ _claude_acc_run() {
         return 1
     fi
 
+    # Forwarding an auth flow to another account must not take the standard
+    # account's credentials with it — see _claude_acc_keychain_snapshot.
+    # `rc`, not `status`: `status` is a read-only alias for `$?` in zsh.
+    local guarded=0 rc=0
+    _claude_acc_run_is_auth_flow "${1-}" "${2-}" && guarded=1
+    if (( guarded )); then
+        _claude_acc_keychain_snapshot
+        _claude_acc_keychain_warn_unguarded
+    fi
+
     (
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
             CLAUDE_CODE_OAUTH_TOKEN AWS_BEARER_TOKEN_BEDROCK
         CLAUDE_CONFIG_DIR="$acc_dir" command claude "$@"
     )
+    rc=$?
+
+    (( guarded )) && _claude_acc_keychain_restore
+    return $rc
+}
+
+# Whether the arguments `run` forwards start one of Claude Code's own
+# authentication flows — the ones that write or delete Keychain entries.
+# `auth` takes login, logout, status and help (`claude auth --help`, 2.1.346);
+# only the first two write, and `setup-token` is a top-level command.
+#
+# Matched against the first argument only, exactly as the Rust
+# `starts_an_auth_flow` is, and for the same reason: options may precede the
+# subcommand, and a scan of the whole list would fire on a prompt that merely
+# mentions the word — whose restore, at the end of a long session, would roll
+# back a default login made meanwhile in another terminal.
+_claude_acc_run_is_auth_flow() {
+    case "${1-}" in
+        setup-token) return 0 ;;
+        auth) [[ "${2-}" == "login" || "${2-}" == "logout" ]] && return 0 ;;
+    esac
+    return 1
 }
 
 # =============================================================
@@ -2360,6 +2608,109 @@ _claude_acc_rekey_keychain() {
     fi
     [[ -z "$blob" ]] && return 1
     security add-generic-password -U -s "$toservice" -a "$user" -w "$blob" 2>/dev/null
+}
+
+# Keychain entries an auth flow can write to whatever CLAUDE_CONFIG_DIR it was
+# scoped to: the bare pre-2.1 service, and the standard ~/.claude account's own
+# scoped entry. Both have been seen holding *different* tokens at once, so some
+# login/refresh path writes one without the other following. Mirrors
+# identity::side_effect_keychain_services in the Rust CLI.
+_claude_acc_side_effect_services() {
+    print -r -- "$CLAUDE_ACC_LEGACY_KEYCHAIN_SERVICE"
+    local scoped
+    scoped=$(_claude_acc_keychain_service "$(_claude_acc_default_token_dir)") || return 0
+    [[ -n "$scoped" && "$scoped" != "$CLAUDE_ACC_LEGACY_KEYCHAIN_SERVICE" ]] &&
+        print -r -- "$scoped"
+    return 0
+}
+
+# Capture those entries before running an auth flow for a *different* account,
+# so the collateral write can be undone. An entry that does not exist is
+# recorded as such and deleted on restore rather than left alone — otherwise
+# the flow's own new entry would survive as the standard account's.
+#
+# Empty counts as absent, matching identity::read_keychain_blob. No-op off
+# macOS and without `security`, which leaves the restore a no-op too.
+# Set when the snapshot could not be taken, so the caller can say the flow is
+# running unprotected rather than leave the user to discover it.
+#
+# Ctrl-C between the snapshot and the restore leaves the captured blob in
+# the interactive shell's memory until the next snapshot clears it. Not
+# exported, and never restored once stale — every snapshot empties the array
+# first — but worth knowing it is there.
+typeset -g __claude_acc_keychain_unreadable=0
+typeset -gA __claude_acc_keychain_snapshot
+_claude_acc_keychain_snapshot() {
+    __claude_acc_keychain_snapshot=()
+    __claude_acc_keychain_unreadable=0
+    [[ "$(uname -s)" == "Darwin" ]] || return 0
+    # On macOS `security` missing is not "nothing to protect" but "cannot
+    # protect", which is what the Rust side reports too.
+    if ! command -v security >/dev/null 2>&1; then
+        __claude_acc_keychain_unreadable=1
+        return 0
+    fi
+    # CLAUDE_SECURESTORAGE_CONFIG_DIR points every config dir at a single
+    # Keychain item (see _claude_acc_keychain_service), so the entry this
+    # login is meant to write *is* the standard account's — restoring it
+    # would throw the new credentials away. Leave the Keychain alone.
+    [[ -n "${CLAUDE_SECURESTORAGE_CONFIG_DIR+set}" ]] && return 0
+    local user service blob rc
+    user=$(id -un)
+    for service in ${(f)"$(_claude_acc_side_effect_services)"}; do
+        [[ -n "$service" ]] || continue
+        blob=$(security find-generic-password -s "$service" -a "$user" -w 2>/dev/null)
+        rc=$?
+        # 44 is errSecItemNotFound — the entry is genuinely not there. Any
+        # other failure means the Keychain would not answer (locked, or the
+        # access prompt denied), and recording that as "absent" would make
+        # the restore *delete* a credential it never read.
+        if (( rc != 0 && rc != 44 )); then
+            __claude_acc_keychain_snapshot=()
+            __claude_acc_keychain_unreadable=1
+            return 0
+        fi
+        if [[ -n "$blob" ]]; then
+            __claude_acc_keychain_snapshot[$service]="present:$blob"
+        else
+            __claude_acc_keychain_snapshot[$service]="absent:"
+        fi
+    done
+}
+
+# Warn once if the snapshot just taken is not one. Returns non-zero when
+# there was nothing to warn about, so callers can use it as a condition.
+_claude_acc_keychain_warn_unguarded() {
+    (( __claude_acc_keychain_unreadable )) || return 1
+    _msg keychain_guard_unreadable
+    return 0
+}
+
+# Put the captured entries back, and say so if one of them would not go: the
+# standard account is then holding whatever the auth flow wrote, and finding
+# that out at the next `claude` start is worse than being told now.
+_claude_acc_keychain_restore() {
+    (( ${#__claude_acc_keychain_snapshot} )) || return 0
+    local user service entry rc ok=1
+    user=$(id -un)
+    for service in ${(k)__claude_acc_keychain_snapshot}; do
+        entry="${__claude_acc_keychain_snapshot[$service]}"
+        if [[ "$entry" == present:* ]]; then
+            # `-U`, or the real `security` exits 45 ("The specified item
+            # already exists") and keeps the clobbered value.
+            security add-generic-password -U -s "$service" -a "$user" \
+                -w "${entry#present:}" 2>/dev/null || ok=0
+        else
+            security delete-generic-password -s "$service" -a "$user" >/dev/null 2>&1
+            rc=$?
+            # 44 is errSecItemNotFound: nothing to delete is the outcome
+            # asked for, not a failure.
+            (( rc == 0 || rc == 44 )) || ok=0
+        fi
+    done
+    __claude_acc_keychain_snapshot=()
+    (( ok )) || _msg keychain_restore_failed
+    return 0
 }
 
 # Adopt an existing Claude config dir as a managed account without re-login.
